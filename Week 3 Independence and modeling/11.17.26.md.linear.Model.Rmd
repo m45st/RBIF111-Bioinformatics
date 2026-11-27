@@ -4,6 +4,8 @@ author: "Martin Djamongue"
 date: "2026-11-17"
 output: html_document
 ---
+github access : https://github.com/m45st/RBIF111-Bioinformatics/blob/main/Week%203%20Independence%20and%20modeling/11.17.26.md.linear.Model.Rmd
+
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = T, message = F, warning = F)
@@ -110,7 +112,35 @@ From the data simulation, model 1 and 2 appears to significantly explain the var
 From the diagnostic plots, the data set in model 3 (m3 ~  y~x + I(x^2)) appears to be the only normally distributed fit, based on the QQ plot. 
 assessing each model individually,the variability accounted for by each model, m1,m2,m3 were 0% , 89% , 94% respectively. Though there's large effect size in the models, the noise might be a contributing factor.
 
+####  Effects of error/ noise in variance
 
+```{r}
+model_fit_by_noise <- function(s) {
+  y.s <- fx + rnorm(20, mean = 0, sd = s)
+  d.s <- data.frame(x = x, y = y.s)
+  m2 <- lm(y ~ x, data = d.s)
+  m3 <- lm(y ~ x + I(x^2), data = d.s)
+  data.frame(
+    noise.sd = s,
+    m3.intercept = coef(m3)[1],
+    m3.slope = coef(m3)[2],
+    m3.x2 = coef(m3)[3],
+    m3.se.x2 = summary(m3)$coefficients[3, 2],
+    m3.sigma = summary(m3)$sigma,
+    R2.m2 = summary(m2)$r.squared,
+    R2.m3 = summary(m3)$r.squared
+  )
+}
+
+s <- c(10, 100, 1000)
+results_noise <- lapply(s, model_fit_by_noise)
+results_noise
+```
+
+#### Noise effect: 
+From the result on increased noise effect, most of the parameters in the model increases along
+with the increased noise (sd). But R^2 values decreased as the noise increased.( m3: .99, ..99 .31) in m3 and m2.
+this implies a fair degree of noise sensitivity in the model and assessment should include other metrics and not R^2 value alone.
 
 #### Part B: Applying it to real data( GEO dataset ) 
 
@@ -577,20 +607,3 @@ along with QQ plot, fitted vs residuals shows plots with fairly normal distribut
 for the non-normalized data (p-value=0.01553- shapiro.test) with a fair amount of spread.
 In terms of taking the normalized model's results are face values, the regression assumptions are barely
 supported, so i'd suggest the p-value / data be need a second look or at least be interpreted with caution.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
