@@ -1,0 +1,42 @@
+---
+title: "11.24.26.Statistical Testing"
+author: "Martin Djamongue"
+date: "2026-11-27"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = T, message = F, warning = F)
+```
+
+### Develop working knowledge of confidence intervals, the Central Limit Theorem, the standard error of the mean, and time series analysis, and their implementation in R
+
+#### 1.2 Part A: Simulation foundations. Obtaining results for the standard error of the mean, confidence intervals, and CLT convergence for random samples drawn from the exponential distribution
+
+1.a
+
+```{r}
+smpl.sizes <- c(1,2,4,8,16,32,64,128) # sample sizes
+r.mu <- numeric()
+r.sem <- numeric()
+n.sim <- 1000
+for ( i.smpl in smpl.sizes ) {
+ r.mat <- matrix(rexp(i.smpl*n.sim),
+ nrow=n.sim,ncol=i.smpl)
+ mu.tmp <- apply(r.mat,1,mean)
+ r.mu <- c(r.mu,mean(mu.tmp))
+ r.sem <- c(r.sem,sd(mu.tmp))
+}
+plot(c(min(smpl.sizes),max(smpl.sizes)),
+ c(min(c(r.mu,r.sem)),
+ max(c(r.mu,r.sem))),
+ type="n",ylab="Mean and SEM",
+ xlab="n",sub=paste(n.sim,"sims"))
+points(smpl.sizes,r.mu,type="l",lty=2)
+points(smpl.sizes,r.sem,col="blue")
+points(smpl.sizes,1/sqrt(smpl.sizes),
+ type="l",col="blue")
+
+```
+
+
