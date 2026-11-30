@@ -317,18 +317,18 @@ dat$AGE.mid <- bin.mid(dat$AGE) # Age of patients
 dat$CLASS <- as.factor(dat$CLASS) # converting the outcome variable to a factor
 cancer_state <- names(sort(table(dat$CLASS), decreasing = TRUE))[1:2]
 cancer_state
-measurement.col <- "AGE"
-outcome.col <- dat$CLASS %in% cancer_state
+# measurement.col <- "AGE"
+# outcome.col <- dat$CLASS %in% cancer_state
 ```
 
 samppling n =30 measurments from each group
 
 ```{r}
-pop_mean_diff <- mean(dat$AGE.mid[dat$CLASS == cangroup.levels[1]]) -
-    mean(dat$AGE.mid[dat$CLASS == group.levels[2]])
+pop_mean_diff <- mean(dat$AGE.mid[dat$CLASS == cancer_state[1]]) -
+    mean(dat$AGE.mid[dat$CLASS == cancer_state[2]])
 
-X_pop <- dat$AGE.mid[dat$CLASS == group.levels[1]]
-Y_pop <- dat$AGE.mid[dat$CLASS == group.levels[2]]
+X_pop <- dat$AGE.mid[dat$CLASS == cancer_state[1]]
+Y_pop <- dat$AGE.mid[dat$CLASS == cancer_state[2]]
 
 samp_repls <- function() {
     x_samp <- sample(X_pop, 30)
@@ -338,8 +338,21 @@ samp_repls <- function() {
 
 ci_matrix_1000 <- replicate(1000, samp_repls()) # repeating the n =30 process 10000X acrross the 2 #variables
 
-average_length_ci <- mean(ci_matrix_1000[, 2] - ci_matrix_1000[, 1]) # average diff between the 2
+average_length_ci <- mean(ci_matrix_1000[2, ] - ci_matrix_1000[1, ]) # average diff between the 2
+
+mean_coverage <- mean(ci_matrix_1000[1, ] <= pop_mean_diff & pop_mean_diff <= ci_matrix_1000[2, ])
 ```
+
+Comparing full population mean ans sampled measurements.
+
+```{r}
+# Confidence Interval of the mean of the entire populations (dat$AGE.mid) vs sampled measurements
+
+ci_combined <- data.frame()
+```
+
+
+
 
 GEO function
 ```{r}
@@ -473,7 +486,33 @@ expr <- exprs(eset) # probes x samples, already log2 scale
 
 ## characteristics order in this dataset: ch1 = group, .1 = age, .2 = bmi
 samples$bmi <- as.numeric(sub("bmi: ", "", samples$characteristics_ch1.2))
-y <- samples$bmi
+bmi <- samples$bmi
+
+# Building a linear model of the continuous variable as a function of expression for every gene in the #dataset, and use confint() to obtain the confidence interval on the expression coefficient.
+
+gene_exp_stats <- data.frame(Genes = rownames(expr), ci_lower = NA, ci_upper = NA, pvalue = NA, slope = NA)
+
+for (i in 1:nrow(expr)) {
+    fit <- lm(bmi ~ as.numeric(expr[i, ]))
+    gene_exp_stats$ci_lower[i] <- confint(fit)[2, 1]
+    gene_exp_stats$ci_upper[i] <- confint(fit)[2, 2]
+    gene_exp_stats$pvalue[i] <- anova(fit)[["Pr(>F)"]][1]
+    gene_exp_stats$slope[i] <- coef(fit)[2]
+}
+
+order_by_pvalue <- gene_exp_stats[order(gene_exp_stats$pvalue), ]
+
+# plot of CI ordered by pvalue
+
+plot(gene_exp_stats$pvalue, gene_exp_stats$slope,
+    xlab = "Slope of bmi", ylab = "genes p-values (ascending order)",
+    main = " Per-gene slope and 95% CI, ordered by p-value", pch = ".",
+    ylim = c(-1500, 1500), cex = .00001
+)
+points(gene_exp_stats$pvalue, gene_exp_stats$ci_lower, col = "purple")
+points(gene_exp_stats$pvalue, gene_exp_stats$ci_upper, col = "lightblue")
+lines(gene_exp_stats$ci_upper, col = "gray60")
+abline(h = 0, lty = 2, col = "red")
 ```
 
 
