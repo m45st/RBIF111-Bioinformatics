@@ -242,7 +242,7 @@ plot(n.smpl, all.p.exp,
 )
 points(n.smpl, all.p.norm, type = "b", col = "black", pch = 17)
 points(n.smpl, all.p.unif, type = "b", col = "blue", pch = 15)
-# abline(h=5, lty=2, col="grey")
+abline(h = 5, lty = 2, col = "grey")
 legend("topright", c(
     "exponential (rate 1)", "normal (0,1)",
     "uniform [0,1]", "nominal 5%"
@@ -251,6 +251,20 @@ col = c("red", "black", "blue", "grey"), lty = c(1, 1, 1, 2),
 pch = c(19, 17, 15, NA), bty = "n"
 )
 ```
+conclusion: In a perfect scenario, we would expect that we would expect all the 3 confidence intervals from
+the 3 distribution to be exactly 5%.( dashed line). 
+However , in our simulation we can see that the exponential distribution has a higher failure rate than the 
+normal and uniform distribution. it's even worst with smaller sample sizes as observed when sample is between 2-50.
+With the theory of the central limit theorem we would expect that the confidence intervals of the exponential distribution
+and the uniform distribution to be closer to the 5% mark as the sample size increases and come close to the normal distribution failure rate.
+This happens at around n = 100+ where the difference between the three distribution is minimal. 
+This further grounds the notion that the 95% confidence interval is property of the procedure over repeated use, guaranteed only under the assumptions of 
+the procedure was built on and not of a single confidence interval /value we expect to find.
+
+
+
+
+
 
 1.3. Part B.  Real data application
 
@@ -264,47 +278,202 @@ library(ggplot2)
 
 
 config_path <- "repoquet_public_example/repository_config.R"
-cfg <- load_repository_config( config_path)
+cfg <- load_repository_config(config_path)
 temp_dir <- file.path(cfg$FormattedDBPath, "duckdb_temp")
 dir.create(temp_dir, recursive = TRUE, showWarnings = FALSE)
 
 con <- open_duckdb(
-  FormattedDBPath = cfg$FormattedDBPath,
-  DBName = cfg$DBName,
-  TempDirPath = temp_dir,
-  GB = cfg$DuckDB_GB,
-  ReadOnly = TRUE
+    FormattedDBPath = cfg$FormattedDBPath,
+    DBName = cfg$DBName,
+    TempDirPath = temp_dir,
+    GB = cfg$DuckDB_GB,
+    ReadOnly = TRUE
 )
 
-uci_tables<- DBI::dbListTables(con)
-uci_tables <- sort(grep("^UCI_" , nhanes_tables, value = TRUE, ignore.case = TRUE))
+uci_tables <- DBI::dbListTables(con)
+uci_tables <- sort(grep("^UCI_", uci_tables, value = TRUE, ignore.case = TRUE))
 head(uci_tables, 5)
 
 
+TABLE_NAME <- uci_tables[1] # selected data ( [1] "UCI_HEALTH_UCI14_Breast_Cancer" )
 
-nhanes_table <- nhanes_tables[32] # selecting the BMI data frame
-DBI::dbGetQuery(con, paste0("DESCRIBE ", nhanes_table))
+dat <- DBI::dbReadTable(con, TABLE_NAME)
+str(dat)
 
-bmi <- DBI::dbGetQuery(con, paste0( "SELECT * FROM ", DBI::dbQuoteIdentifier(con, nhanes_table)))
 
-head(bmi) # view few rows and columns
+# slecting variables (  categorical  VS outcomes ( numeric))
 
-nhanes_table <- nhanes_tables[62] # selecting the DEMO data frame
-DBI::dbGetQuery(con, paste0("DESCRIBE ", nhanes_table))
+# cleaning data variable ( AGE) .. convert ranged ages to midpoint age numeric variable
 
-demo <- DBI::dbGetQuery(con, paste0( "SELECT * FROM ", DBI::dbQuoteIdentifier(con, nhanes_table)))
+bin.mid <- function(v) {
+    sapply(
+        strsplit(as.character(v), "-"),
+        function(p) mean(as.numeric(p))
+    )
+}
+dat$AGE.mid <- bin.mid(dat$AGE) # Age of patients
 
-head(demo)
-
-dfr_m <-merge( bmi, demo , "SEQN" ) # combing the 2 data frame by sequence number
-
-str( dfr_m)
-
-dfr_m$RIAGENDR <- factor(dfr_m$RIAGENDR ,
-                         levels = c(1, 2),
-                         labels = c("male" , "female"))
-#performing t. test to compare average BMI between males and females
-head(dfr_m)
-
+# categorical variable ( CLASS - no-recurrence-events recurrence-events   )
+dat$CLASS <- as.factor(dat$CLASS) # converting the outcome variable to a factor
+cancer_state <- names(sort(table(dat$CLASS), decreasing = TRUE))[1:2]
+cancer_state
+measurement.col <- "AGE"
+outcome.col <- dat$CLASS %in% cancer_state
 ```
+
+samppling n =30 measurments from each group
+
+```{r}
+pop_mean_diff <- mean(dat$AGE.mid[dat$CLASS == cangroup.levels[1]]) -
+    mean(dat$AGE.mid[dat$CLASS == group.levels[2]])
+
+X_pop <- dat$AGE.mid[dat$CLASS == group.levels[1]]
+Y_pop <- dat$AGE.mid[dat$CLASS == group.levels[2]]
+
+samp_repls <- function() {
+    x_samp <- sample(X_pop, 30)
+    y_samp <- sample(Y_pop, 30)
+    t.test(x_samp, y_samp)$conf.int
+}
+
+ci_matrix_1000 <- replicate(1000, samp_repls()) # repeating the n =30 process 10000X acrross the 2 #variables
+
+average_length_ci <- mean(ci_matrix_1000[, 2] - ci_matrix_1000[, 1]) # average diff between the 2
+```
+
+GEO function
+```{r}
+# functions
+
+GEODataDownload <- function(DS, gpl, gsm, PlateAnnotInfo, GenerateMetaData, Technology) {
+    library(DESeq2)
+    library(limma)
+    library(data.table)
+    if (Technology == "Array") {
+        gset <- getGEO(DS)
+        if (length(gset) > 1) idx <- grep(gpl, attr(gset, "names")) else idx <- 1
+        gset <- gset[[idx]]
+        fvarLabels(gset) <- make.names(fvarLabels(gset))
+        comp <- gsub(" ", "", gsm)
+        comp <- gsub(",", "", comp)
+        gsms <- paste0(comp)
+        #### Set up raw names ####
+        sml <- c()
+        for (i in 1:nchar(gsms)) {
+            sml[i] <- substr(gsms, i, i)
+        }
+        ex <- exprs(gset)
+        qx <- as.numeric(quantile(ex, c(0., 0.25, 0.5, 0.75, 0.99, 1.0), na.rm = T))
+        LogC <- (qx[5] > 100) ||
+            (qx[6] - qx[1] > 50 && qx[2] > 0) ||
+            (qx[2] > 0 && qx[2] < 1 && qx[4] < 2)
+        if (LogC) {
+            ex[which(ex <= 0)] <- NaN
+            exprs(gset) <- log2(ex)
+        }
+        sml <- paste("G", sml, sep = "")
+        f1 <- as.factor(sml)
+        gset$description2 <- f1
+        design <- model.matrix(~ description2 + 0, gset)
+        colnames(design) <- levels(f1)
+        fit <- lmFit(gset, design)
+        cont.matrix <- makeContrasts(G1 - G0, levels = design)
+        fit2 <- contrasts.fit(fit, cont.matrix)
+        fit2 <- eBayes(fit2, 0.01)
+        tT <- topTable(fit2, adjust = "fdr", sort.by = "B", number = 25000000000)
+        #### subset ####
+        ex2 <- data.table(subset(tT, select = c("ID", "logFC", "P.Value", "adj.P.Val")))
+        ex2$ID <- as.character(ex2$ID)
+        #### annotate with gene names ####
+        plat <- PlateAnnotInfo[GPLID == gpl, ][, !"GPLID", with = FALSE]
+        if (nrow(plat) == 0) {
+            print(paste("There is no annotation information available for", gpl))
+        }
+        plat$ID <- as.character(plat$ID)
+        plat <- plat[!duplicated(plat$ID), ]
+        ex2 <- merge(plat, ex2, by = "ID")
+        ex2$ID <- as.character(ex2$ID)
+        exraw <- data.table(ex)
+        exraw$ID <- as.character(rownames(ex))
+        #### annotate raw data with gene names ####
+        ex2 <- merge(ex2, exraw, by = "ID")
+        #### Generate Meta Data ####
+        Pdat <- pData(gset)
+        #### Add Meta data ####
+        Pdat <- as.data.table(Pdat)
+        return(list(Data = ex2, MetaData = Pdat))
+    }
+
+    if (Technology == "RNAseq") {
+        ACC <- paste("acc=", DS, sep = "")
+        file <- paste("file=", DS, "_raw_exprs_GRCh38.p13_NCBI.tsv.gz", sep = "")
+        comp <- gsub(" ", "", gsm)
+        comp <- gsub(",", "", comp)
+        gsms <- paste0(comp)
+        #### Set up DEG names ####
+        urld <- "https://www.ncbi.nlm.nih.gov/geo/download/?format=file&type=rnaseq_exprs"
+        path <- paste(urld, ACC, file, sep = "&")
+        tbl <- as.matrix(data.table::fread(path, header = T, colClasses = "integer"), rownames = "GeneID")
+        exraw <- tbl
+        apath <- paste(urld, "type=rnaseq_exprs", "file=Human.GRCh38.p13.annot.tsv.gz", sep = "&")
+        annot <- tryCatch(data.table::fread(apath, header = T, quote = "", stringsAsFactors = F, data.table = F),
+            error = function(e) NULL
+        )
+        ## FALLBACK (only change to the notes' function): if NCBI serves a captcha page instead of the
+        ## annotation file, use NCBI's Homo_sapiens.gene_info (the same GeneID/Symbol/description source)
+        if (is.null(annot) || !all(c("GeneID", "Symbol", "Description") %in% names(annot))) {
+            annot <- data.table::fread("https://ftp.ncbi.nlm.nih.gov/gene/DATA/GENE_INFO/Mammalia/Homo_sapiens.gene_info.gz",
+                header = T, quote = "", stringsAsFactors = F, data.table = F
+            )
+            names(annot)[names(annot) == "#tax_id"] <- "tax_id"
+            annot <- annot[, c("GeneID", "Symbol", "description")]
+            names(annot)[3] <- "Description"
+        }
+        rownames(annot) <- annot$GeneID
+        sml <- strsplit(gsms, split = "")[[1]]
+        sel <- which(sml != "X")
+        sml <- sml[sel]
+        tbl <- tbl[, sel]
+        gs <- factor(sml)
+        groups <- make.names(c("Ctrl", "Tx"))
+        levels(gs) <- groups
+        sample_info <- data.frame(Group = gs, row.names = colnames(tbl))
+        keep <- rowSums(tbl >= 10) >= min(table(gs))
+        tbl <- tbl[keep, ]
+        ds <- DESeqDataSetFromMatrix(countData = tbl, colData = sample_info, design = ~Group)
+        ds <- DESeq(ds, test = "Wald", sfType = "poscount")
+        r <- results(ds, contrast = c("Group", groups[2], groups[1]), alpha = 0.05, pAdjustMethod = "fdr")
+        tT <- r[order(r$padj)[1:length(r$padj)], ]
+        tT <- merge(as.data.frame(tT), annot, by = 0, sort = F)
+        tT <- subset(tT, select = c("GeneID", "padj", "pvalue", "lfcSE", "stat", "log2FoldChange", "baseMean", "Symbol", "Description"))
+        #### subset ####
+        ex2 <- data.table(subset(tT, select = c("GeneID", "Symbol", "Description", "log2FoldChange", "pvalue", "padj")))
+        #### Adjust column names ####
+        setnames(ex2, c("GeneID", "Symbol", "Description"), c("ENTREZID", "SYMBOL", "GENENAME"))
+        #### Get Raw data ####
+        GeneID <- as.integer(rownames(exraw))
+        exraw <- as.data.table(exraw)
+        #### Update column names ####
+        exraw$ENTREZID <- GeneID
+        #### merge FC and raw data together ####
+        mer <- merge(ex2, exraw, by = "ENTREZID")
+        return(mer)
+    }
+}
+```
+#### 5. Building a linear model of the continuous variable as a function of expression for every gene in the dataset, and use confint() to obtain the confidence interval on the expression coefficient
+
+```{r}
+library(GEOquery)
+
+# loading data
+eset <- getGEO("GSE19420")[[1]]
+samples <- pData(eset)
+expr <- exprs(eset) # probes x samples, already log2 scale
+
+## characteristics order in this dataset: ch1 = group, .1 = age, .2 = bmi
+samples$bmi <- as.numeric(sub("bmi: ", "", samples$characteristics_ch1.2))
+y <- samples$bmi
+```
+
 
