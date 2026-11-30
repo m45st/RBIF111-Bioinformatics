@@ -13,30 +13,298 @@ knitr::opts_chunk$set(echo = T, message = F, warning = F)
 
 #### 1.2 Part A: Simulation foundations. Obtaining results for the standard error of the mean, confidence intervals, and CLT convergence for random samples drawn from the exponential distribution
 
-1.a
+1.a . Exponential plot of the standard error of the mean
 
 ```{r}
-smpl.sizes <- c(1,2,4,8,16,32,64,128) # sample sizes
+smpl.sizes <- c(1, 2, 4, 8, 16, 32, 64, 128) # sample sizes
 r.mu <- numeric()
 r.sem <- numeric()
 n.sim <- 1000
-for ( i.smpl in smpl.sizes ) {
- r.mat <- matrix(rexp(i.smpl*n.sim),
- nrow=n.sim,ncol=i.smpl)
- mu.tmp <- apply(r.mat,1,mean)
- r.mu <- c(r.mu,mean(mu.tmp))
- r.sem <- c(r.sem,sd(mu.tmp))
-}
-plot(c(min(smpl.sizes),max(smpl.sizes)),
- c(min(c(r.mu,r.sem)),
- max(c(r.mu,r.sem))),
- type="n",ylab="Mean and SEM",
- xlab="n",sub=paste(n.sim,"sims"))
-points(smpl.sizes,r.mu,type="l",lty=2)
-points(smpl.sizes,r.sem,col="blue")
-points(smpl.sizes,1/sqrt(smpl.sizes),
- type="l",col="blue")
+# updating sd
+lambda <- 2 # parameter for exponential distribution
+mu.po <- 1 / lambda # mean of exponential distribution
+sd.po <- sqrt(1 / lambda^2) # standard deviation of exponential distribution
 
+
+for (i.smpl in smpl.sizes) {
+    r.mat <- matrix(rexp(i.smpl * n.sim, rate = lambda),
+        nrow = n.sim, ncol = i.smpl
+    )
+    mu.tmp <- apply(r.mat, 1, mean)
+    r.mu <- c(r.mu, mean(mu.tmp))
+    r.sem <- c(r.sem, sd(mu.tmp))
+}
+plot(c(min(smpl.sizes), max(smpl.sizes)),
+    c(
+        0,
+        max(c(r.mu, r.sem))
+    ),
+    type = "n", ylab = "Mean and SEM",
+    xlab = "n", sub = paste(n.sim, "sims")
+)
+points(smpl.sizes, r.mu, type = "l", lty = 2)
+points(smpl.sizes, r.sem, col = "blue")
+points(smpl.sizes, sd.po / sqrt(smpl.sizes),
+    type = "l", col = "blue"
+)
 ```
 
+1.b. calculation of the confidence interval for the mean of a random sample drawn from the exponential distribution
+
+
+```{r}
+# confidence interval using confit
+n <- 15
+(x <- rexp(n, rate = lambda))
+(confint(lm(x ~ 1))) # 0.2901019 0.6419906
+
+# confidence interval using sd, mean and  qt
+mean_val <- mean(x)
+sd_val <- sd(x)
+gamma_val <- .95
+df <- n - 1
+
+t.quant <- qt(1 - (1 - gamma_val) / 2, df)
+
+sem_val <- sd_val / sqrt(n)
+
+confint_interval <- c(
+    mean_val - t.quant * sem_val,
+    mean_val + t.quant * sem_val
+)
+confint_interval # 0.2901019 0.6419906
+```
+
+1.c. Generating plots illustrating CLT convergence to normality for the sum of i.i.d. variables distributed according to the exponential distribution
+
+```{r}
+smpl.sizes <- 2^(1:9)
+n.sim <- 1000
+
+par(mfrow = c(3, 3))
+
+for (i.smpl in smpl.sizes) {
+    r.mat <- matrix(rexp(i.smpl * n.sim, rate = lambda), nrow = n.sim, ncol = i.smpl)
+
+    x.tmp <- apply(r.mat, 1, mean)
+    plot(hist(x.tmp, plot = FALSE),
+        main = paste("n = ", i.smpl),
+        xlab = "(sum(X)/n)",
+        ylab = "N(sum)"
+    )
+}
+```
+
+#### standard error of the mean and CLT from uniform distribution
+
+2.a. population variance for a random variable uniformly distributed between 𝑎
+ and 𝑏is (𝑏−𝑎)2/12
+.
+```{r}
+a_uni <- 1
+b_uni <- 3
+mu.uni <- (a_uni + b_uni) / 2
+sd.uni <- sqrt((b_uni - a_uni)^2 / 12)
+
+smpl.sizes_uni <- c(1, 2, 4, 8, 16, 32, 64, 128)
+r.mu_uni <- numeric()
+r.sem_uni <- numeric()
+n.sim_uni <- 1000
+
+for (i.smpl in smpl.sizes_uni) {
+    r.mat <- matrix(runif(i.smpl * n.sim_uni, a_uni, b_uni), nrow = n.sim_uni, ncol = i.smpl)
+    mu.tmp <- apply(r.mat, 1, mean)
+    r.mu_uni <- c(r.mu_uni, mean(mu.tmp))
+    r.sem_uni <- c(r.sem_uni, sd(mu.tmp))
+}
+
+plot(c(min(smpl.sizes_uni), max(smpl.sizes_uni)),
+    c(
+        0,
+        max(c(r.mu_uni, r.sem_uni))
+    ),
+    type = "n", ylab = "Mean and SEM",
+    xlab = "n", sub = paste(n.sim_uni, "simulations"),
+    main = paste("SEM from uniform distribution, on [", a_uni, ", ", b_uni, "]")
+)
+
+points(smpl.sizes_uni, r.mu_uni, type = "l", lty = 2)
+points(smpl.sizes_uni, r.sem_uni, col = "blue")
+points(smpl.sizes_uni, sd.uni / sqrt(smpl.sizes_uni),
+    type = "l", col = "blue"
+)
+```
+
+2.b. confidence interval for the mean using confint and sd, mean and qt methods
+
+```{r}
+# confidence interval using confit
+n_uni <- 15
+(x_uni <- runif(n_uni, a_uni, b_uni))
+(confint(lm(x_uni ~ 1))) # 1.676804 2.346373
+
+# confidence interval using sd, mean and  qt
+mean_val_uni <- mean(x_uni)
+sd_val_uni <- sd(x_uni)
+gamma_val_uni <- .95
+df_uni <- n_uni - 1
+
+t.quant_uni <- qt(1 - (1 - gamma_val_uni) / 2, df_uni)
+
+sem_val_uni <- sd_val_uni / sqrt(n_uni)
+
+confint_interval_uni <- c(
+    mean_val_uni - t.quant_uni * sem_val_uni,
+    mean_val_uni + t.quant_uni * sem_val_uni
+)
+confint_interval_uni # 1.676804 2.346373
+```
+
+2.c. Generating plots illustrating CLT convergence to normality for the sum of i.i.d. variables distributed according to the uniform distribution
+
+```{r}
+smpl.sizes <- 2^(0:8)
+n.sim <- 1000
+
+par(mfrow = c(3, 3))
+
+for (i.smpl in smpl.sizes) {
+    r.mat <- matrix(runif(i.smpl * n.sim, a_uni, b_uni), nrow = n.sim, ncol = i.smpl)
+    x.tmp <- apply(r.mat, 1, mean)
+    plot(hist(x.tmp, plot = FALSE),
+        main = paste("n = ", i.smpl),
+        xlab = "(sum(X)/n)",
+        ylab = "N(sum)"
+    )
+}
+```
+
+#### 3. simulation to study the dependence between the performance of CI, n they were calculated on and shape of random distribution generating data
+
+
+
+```{r}
+n.smpl <- c(2, 4, 8, 16, 32, 64, 128, 256, 512, 1024)
+n.sim <- 2000 # number of resamplings for each sample size
+mu.norm.true <- 0
+mu.exp.true <- 1
+mu.unif.true <- 0.5
+all.p.norm <- numeric()
+all.p.exp <- numeric()
+all.p.unif <- numeric()
+
+for (i.smpl in n.smpl) {
+    # n.sim random samples of size i.smpl, one sample per row:
+    r.mat.exp <- matrix(rexp(i.smpl * n.sim, rate = 1), nrow = n.sim, ncol = i.smpl)
+    r.mat.norm <- matrix(rnorm(i.smpl * n.sim), nrow = n.sim, ncol = i.smpl)
+    r.mat.unif <- matrix(runif(i.smpl * n.sim, min = 0, max = 1), nrow = n.sim, ncol = i.smpl)
+
+    # counters of confidence intervals that do NOT contain the true mean
+    p.exp <- 0
+    p.norm <- 0
+    p.unif <- 0
+    for (i.sim in 1:n.sim) {
+        # 95% confidence interval of the mean for the i.sim-th sample of each kind
+        # (row 1 of confint() is the intercept; column 1 = 2.5%, column 2 = 97.5%)
+        x <- r.mat.norm[i.sim, ]
+        ci.norm <- confint(lm(x ~ 1))
+        x <- r.mat.exp[i.sim, ]
+        ci.exp <- confint(lm(x ~ 1))
+        x <- r.mat.unif[i.sim, ]
+        ci.unif <- confint(lm(x ~ 1))
+
+        # add 1 to a counter when the interval misses the true mean
+        if (ci.norm[1, 1] > mu.norm.true | ci.norm[1, 2] < mu.norm.true) p.norm <- p.norm + 1
+        if (ci.exp[1, 1] > mu.exp.true | ci.exp[1, 2] < mu.exp.true) p.exp <- p.exp + 1
+        if (ci.unif[1, 1] > mu.unif.true | ci.unif[1, 2] < mu.unif.true) p.unif <- p.unif + 1
+    }
+    # store the failure percentages for this sample size
+    all.p.norm <- c(all.p.norm, 100 * p.norm / n.sim)
+    all.p.exp <- c(all.p.exp, 100 * p.exp / n.sim)
+    all.p.unif <- c(all.p.unif, 100 * p.unif / n.sim)
+}
+
+data.frame(
+    n = n.smpl, F.normal = all.p.norm,
+    F.exponential = all.p.exp, F.uniform = all.p.unif
+)
+```
+
+plot
+```{r}
+plot(n.smpl, all.p.exp,
+    type = "b", log = "x", col = "red", pch = 19,
+    ylim = c(0, max(c(all.p.norm, all.p.exp, all.p.unif)) + 1),
+    xlab = "Sample size n (log scale)",
+    ylab = "F: % of 95% CIs missing the true mean",
+    main = "Failure rate of 95% confidence intervals",
+    sub = paste(n.sim, "sims per sample size")
+)
+points(n.smpl, all.p.norm, type = "b", col = "black", pch = 17)
+points(n.smpl, all.p.unif, type = "b", col = "blue", pch = 15)
+# abline(h=5, lty=2, col="grey")
+legend("topright", c(
+    "exponential (rate 1)", "normal (0,1)",
+    "uniform [0,1]", "nominal 5%"
+),
+col = c("red", "black", "blue", "grey"), lty = c(1, 1, 1, 2),
+pch = c(19, 17, 15, NA), bty = "n"
+)
+```
+
+1.3. Part B.  Real data application
+
+4.a. using dataset from  duckDB database
+```{r} 
+# load dataset from duckDB database
+library(repoquet)
+library(DBI)
+library(duckdb)
+library(ggplot2)
+
+
+config_path <- "repoquet_public_example/repository_config.R"
+cfg <- load_repository_config( config_path)
+temp_dir <- file.path(cfg$FormattedDBPath, "duckdb_temp")
+dir.create(temp_dir, recursive = TRUE, showWarnings = FALSE)
+
+con <- open_duckdb(
+  FormattedDBPath = cfg$FormattedDBPath,
+  DBName = cfg$DBName,
+  TempDirPath = temp_dir,
+  GB = cfg$DuckDB_GB,
+  ReadOnly = TRUE
+)
+
+uci_tables<- DBI::dbListTables(con)
+uci_tables <- sort(grep("^UCI_" , nhanes_tables, value = TRUE, ignore.case = TRUE))
+head(uci_tables, 5)
+
+
+
+nhanes_table <- nhanes_tables[32] # selecting the BMI data frame
+DBI::dbGetQuery(con, paste0("DESCRIBE ", nhanes_table))
+
+bmi <- DBI::dbGetQuery(con, paste0( "SELECT * FROM ", DBI::dbQuoteIdentifier(con, nhanes_table)))
+
+head(bmi) # view few rows and columns
+
+nhanes_table <- nhanes_tables[62] # selecting the DEMO data frame
+DBI::dbGetQuery(con, paste0("DESCRIBE ", nhanes_table))
+
+demo <- DBI::dbGetQuery(con, paste0( "SELECT * FROM ", DBI::dbQuoteIdentifier(con, nhanes_table)))
+
+head(demo)
+
+dfr_m <-merge( bmi, demo , "SEQN" ) # combing the 2 data frame by sequence number
+
+str( dfr_m)
+
+dfr_m$RIAGENDR <- factor(dfr_m$RIAGENDR ,
+                         levels = c(1, 2),
+                         labels = c("male" , "female"))
+#performing t. test to compare average BMI between males and females
+head(dfr_m)
+
+```
 
