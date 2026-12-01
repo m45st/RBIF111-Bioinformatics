@@ -1,0 +1,518 @@
+---
+title: "11.24.26.Statistical Testing"
+author: "Martin Djamongue"
+date: "2026-11-27"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = T, message = F, warning = F)
+```
+
+### Develop working knowledge of confidence intervals, the Central Limit Theorem, the standard error of the mean, and time series analysis, and their implementation in R
+
+#### 1.2 Part A: Simulation foundations. Obtaining results for the standard error of the mean, confidence intervals, and CLT convergence for random samples drawn from the exponential distribution
+
+1.a . Exponential plot of the standard error of the mean
+
+```{r}
+smpl.sizes <- c(1, 2, 4, 8, 16, 32, 64, 128) # sample sizes
+r.mu <- numeric()
+r.sem <- numeric()
+n.sim <- 1000
+# updating sd
+lambda <- 2 # parameter for exponential distribution
+mu.po <- 1 / lambda # mean of exponential distribution
+sd.po <- sqrt(1 / lambda^2) # standard deviation of exponential distribution
+
+
+for (i.smpl in smpl.sizes) {
+    r.mat <- matrix(rexp(i.smpl * n.sim, rate = lambda),
+        nrow = n.sim, ncol = i.smpl
+    )
+    mu.tmp <- apply(r.mat, 1, mean)
+    r.mu <- c(r.mu, mean(mu.tmp))
+    r.sem <- c(r.sem, sd(mu.tmp))
+}
+plot(c(min(smpl.sizes), max(smpl.sizes)),
+    c(
+        0,
+        max(c(r.mu, r.sem))
+    ),
+    type = "n", ylab = "Mean and SEM",
+    xlab = "n", sub = paste(n.sim, "sims")
+)
+points(smpl.sizes, r.mu, type = "l", lty = 2)
+points(smpl.sizes, r.sem, col = "blue")
+points(smpl.sizes, sd.po / sqrt(smpl.sizes),
+    type = "l", col = "blue"
+)
+```
+
+1.b. calculation of the confidence interval for the mean of a random sample drawn from the exponential distribution
+
+
+```{r}
+# confidence interval using confit
+n <- 15
+(x <- rexp(n, rate = lambda))
+(confint(lm(x ~ 1))) # 0.2901019 0.6419906
+
+# confidence interval using sd, mean and  qt
+mean_val <- mean(x)
+sd_val <- sd(x)
+gamma_val <- .95
+df <- n - 1
+
+t.quant <- qt(1 - (1 - gamma_val) / 2, df)
+
+sem_val <- sd_val / sqrt(n)
+
+confint_interval <- c(
+    mean_val - t.quant * sem_val,
+    mean_val + t.quant * sem_val
+)
+confint_interval # 0.2901019 0.6419906
+```
+
+1.c. Generating plots illustrating CLT convergence to normality for the sum of i.i.d. variables distributed according to the exponential distribution
+
+```{r}
+smpl.sizes <- 2^(1:9)
+n.sim <- 1000
+
+par(mfrow = c(3, 3))
+
+for (i.smpl in smpl.sizes) {
+    r.mat <- matrix(rexp(i.smpl * n.sim, rate = lambda), nrow = n.sim, ncol = i.smpl)
+
+    x.tmp <- apply(r.mat, 1, mean)
+    plot(hist(x.tmp, plot = FALSE),
+        main = paste("n = ", i.smpl),
+        xlab = "(sum(X)/n)",
+        ylab = "N(sum)"
+    )
+}
+```
+
+#### standard error of the mean and CLT from uniform distribution
+
+2.a. population variance for a random variable uniformly distributed between 𝑎
+ and 𝑏is (𝑏−𝑎)2/12
+.
+```{r}
+a_uni <- 1
+b_uni <- 3
+mu.uni <- (a_uni + b_uni) / 2
+sd.uni <- sqrt((b_uni - a_uni)^2 / 12)
+
+smpl.sizes_uni <- c(1, 2, 4, 8, 16, 32, 64, 128)
+r.mu_uni <- numeric()
+r.sem_uni <- numeric()
+n.sim_uni <- 1000
+
+for (i.smpl in smpl.sizes_uni) {
+    r.mat <- matrix(runif(i.smpl * n.sim_uni, a_uni, b_uni), nrow = n.sim_uni, ncol = i.smpl)
+    mu.tmp <- apply(r.mat, 1, mean)
+    r.mu_uni <- c(r.mu_uni, mean(mu.tmp))
+    r.sem_uni <- c(r.sem_uni, sd(mu.tmp))
+}
+
+plot(c(min(smpl.sizes_uni), max(smpl.sizes_uni)),
+    c(
+        0,
+        max(c(r.mu_uni, r.sem_uni))
+    ),
+    type = "n", ylab = "Mean and SEM",
+    xlab = "n", sub = paste(n.sim_uni, "simulations"),
+    main = paste("SEM from uniform distribution, on [", a_uni, ", ", b_uni, "]")
+)
+
+points(smpl.sizes_uni, r.mu_uni, type = "l", lty = 2)
+points(smpl.sizes_uni, r.sem_uni, col = "blue")
+points(smpl.sizes_uni, sd.uni / sqrt(smpl.sizes_uni),
+    type = "l", col = "blue"
+)
+```
+
+2.b. confidence interval for the mean using confint and sd, mean and qt methods
+
+```{r}
+# confidence interval using confit
+n_uni <- 15
+(x_uni <- runif(n_uni, a_uni, b_uni))
+(confint(lm(x_uni ~ 1))) # 1.676804 2.346373
+
+# confidence interval using sd, mean and  qt
+mean_val_uni <- mean(x_uni)
+sd_val_uni <- sd(x_uni)
+gamma_val_uni <- .95
+df_uni <- n_uni - 1
+
+t.quant_uni <- qt(1 - (1 - gamma_val_uni) / 2, df_uni)
+
+sem_val_uni <- sd_val_uni / sqrt(n_uni)
+
+confint_interval_uni <- c(
+    mean_val_uni - t.quant_uni * sem_val_uni,
+    mean_val_uni + t.quant_uni * sem_val_uni
+)
+confint_interval_uni # 1.676804 2.346373
+```
+
+2.c. Generating plots illustrating CLT convergence to normality for the sum of i.i.d. variables distributed according to the uniform distribution
+
+```{r}
+smpl.sizes <- 2^(0:8)
+n.sim <- 1000
+
+par(mfrow = c(3, 3))
+
+for (i.smpl in smpl.sizes) {
+    r.mat <- matrix(runif(i.smpl * n.sim, a_uni, b_uni), nrow = n.sim, ncol = i.smpl)
+    x.tmp <- apply(r.mat, 1, mean)
+    plot(hist(x.tmp, plot = FALSE),
+        main = paste("n = ", i.smpl),
+        xlab = "(sum(X)/n)",
+        ylab = "N(sum)"
+    )
+}
+```
+
+#### 3. simulation to study the dependence between the performance of CI, n they were calculated on and shape of random distribution generating data
+
+
+
+```{r}
+n.smpl <- c(2, 4, 8, 16, 32, 64, 128, 256, 512, 1024)
+n.sim <- 2000 # number of resamplings for each sample size
+mu.norm.true <- 0
+mu.exp.true <- 1
+mu.unif.true <- 0.5
+all.p.norm <- numeric()
+all.p.exp <- numeric()
+all.p.unif <- numeric()
+
+for (i.smpl in n.smpl) {
+    # n.sim random samples of size i.smpl, one sample per row:
+    r.mat.exp <- matrix(rexp(i.smpl * n.sim, rate = 1), nrow = n.sim, ncol = i.smpl)
+    r.mat.norm <- matrix(rnorm(i.smpl * n.sim), nrow = n.sim, ncol = i.smpl)
+    r.mat.unif <- matrix(runif(i.smpl * n.sim, min = 0, max = 1), nrow = n.sim, ncol = i.smpl)
+
+    # counters of confidence intervals that do NOT contain the true mean
+    p.exp <- 0
+    p.norm <- 0
+    p.unif <- 0
+    for (i.sim in 1:n.sim) {
+        # 95% confidence interval of the mean for the i.sim-th sample of each kind
+        # (row 1 of confint() is the intercept; column 1 = 2.5%, column 2 = 97.5%)
+        x <- r.mat.norm[i.sim, ]
+        ci.norm <- confint(lm(x ~ 1))
+        x <- r.mat.exp[i.sim, ]
+        ci.exp <- confint(lm(x ~ 1))
+        x <- r.mat.unif[i.sim, ]
+        ci.unif <- confint(lm(x ~ 1))
+
+        # add 1 to a counter when the interval misses the true mean
+        if (ci.norm[1, 1] > mu.norm.true | ci.norm[1, 2] < mu.norm.true) p.norm <- p.norm + 1
+        if (ci.exp[1, 1] > mu.exp.true | ci.exp[1, 2] < mu.exp.true) p.exp <- p.exp + 1
+        if (ci.unif[1, 1] > mu.unif.true | ci.unif[1, 2] < mu.unif.true) p.unif <- p.unif + 1
+    }
+    # store the failure percentages for this sample size
+    all.p.norm <- c(all.p.norm, 100 * p.norm / n.sim)
+    all.p.exp <- c(all.p.exp, 100 * p.exp / n.sim)
+    all.p.unif <- c(all.p.unif, 100 * p.unif / n.sim)
+}
+
+data.frame(
+    n = n.smpl, F.normal = all.p.norm,
+    F.exponential = all.p.exp, F.uniform = all.p.unif
+)
+```
+
+plot
+```{r}
+plot(n.smpl, all.p.exp,
+    type = "b", log = "x", col = "red", pch = 19,
+    ylim = c(0, max(c(all.p.norm, all.p.exp, all.p.unif)) + 1),
+    xlab = "Sample size n (log scale)",
+    ylab = "F: % of 95% CIs missing the true mean",
+    main = "Failure rate of 95% confidence intervals",
+    sub = paste(n.sim, "sims per sample size")
+)
+points(n.smpl, all.p.norm, type = "b", col = "black", pch = 17)
+points(n.smpl, all.p.unif, type = "b", col = "blue", pch = 15)
+abline(h = 5, lty = 2, col = "grey")
+legend("topright", c(
+    "exponential (rate 1)", "normal (0,1)",
+    "uniform [0,1]", "nominal 5%"
+),
+col = c("red", "black", "blue", "grey"), lty = c(1, 1, 1, 2),
+pch = c(19, 17, 15, NA), bty = "n"
+)
+```
+conclusion: In a perfect scenario, we would expect that we would expect all the 3 confidence intervals from
+the 3 distribution to be exactly 5%.( dashed line). 
+However , in our simulation we can see that the exponential distribution has a higher failure rate than the 
+normal and uniform distribution. it's even worst with smaller sample sizes as observed when sample is between 2-50.
+With the theory of the central limit theorem we would expect that the confidence intervals of the exponential distribution
+and the uniform distribution to be closer to the 5% mark as the sample size increases and come close to the normal distribution failure rate.
+This happens at around n = 100+ where the difference between the three distribution is minimal. 
+This further grounds the notion that the 95% confidence interval is property of the procedure over repeated use, guaranteed only under the assumptions of 
+the procedure was built on and not of a single confidence interval /value we expect to find.
+
+
+
+
+
+
+1.3. Part B.  Real data application
+
+4.a. using dataset from  duckDB database
+```{r} 
+# load dataset from duckDB database
+library(repoquet)
+library(DBI)
+library(duckdb)
+library(ggplot2)
+
+
+config_path <- "repoquet_public_example/repository_config.R"
+cfg <- load_repository_config(config_path)
+temp_dir <- file.path(cfg$FormattedDBPath, "duckdb_temp")
+dir.create(temp_dir, recursive = TRUE, showWarnings = FALSE)
+
+con <- open_duckdb(
+    FormattedDBPath = cfg$FormattedDBPath,
+    DBName = cfg$DBName,
+    TempDirPath = temp_dir,
+    GB = cfg$DuckDB_GB,
+    ReadOnly = TRUE
+)
+
+uci_tables <- DBI::dbListTables(con)
+uci_tables <- sort(grep("^UCI_", uci_tables, value = TRUE, ignore.case = TRUE))
+head(uci_tables, 5)
+
+
+TABLE_NAME <- uci_tables[1] # selected data ( [1] "UCI_HEALTH_UCI14_Breast_Cancer" )
+
+dat <- DBI::dbReadTable(con, TABLE_NAME)
+str(dat)
+
+
+# slecting variables (  categorical  VS outcomes ( numeric))
+
+# cleaning data variable ( AGE) .. convert ranged ages to midpoint age numeric variable
+
+bin.mid <- function(v) {
+    sapply(
+        strsplit(as.character(v), "-"),
+        function(p) mean(as.numeric(p))
+    )
+}
+dat$AGE.mid <- bin.mid(dat$AGE) # Age of patients
+
+# categorical variable ( CLASS - no-recurrence-events recurrence-events   )
+dat$CLASS <- as.factor(dat$CLASS) # converting the outcome variable to a factor
+cancer_state <- names(sort(table(dat$CLASS), decreasing = TRUE))[1:2]
+cancer_state
+# measurement.col <- "AGE"
+# outcome.col <- dat$CLASS %in% cancer_state
+```
+
+samppling n =30 measurments from each group
+
+```{r}
+pop_mean_diff <- mean(dat$AGE.mid[dat$CLASS == cancer_state[1]]) -
+    mean(dat$AGE.mid[dat$CLASS == cancer_state[2]])
+
+X_pop <- dat$AGE.mid[dat$CLASS == cancer_state[1]]
+Y_pop <- dat$AGE.mid[dat$CLASS == cancer_state[2]]
+
+samp_repls <- function() {
+    x_samp <- sample(X_pop, 30)
+    y_samp <- sample(Y_pop, 30)
+    t.test(x_samp, y_samp)$conf.int
+}
+
+ci_matrix_1000 <- replicate(1000, samp_repls()) # repeating the n =30 process 10000X acrross the 2 #variables
+
+average_length_ci <- mean(ci_matrix_1000[2, ] - ci_matrix_1000[1, ]) # average diff between the 2
+
+mean_coverage <- mean(ci_matrix_1000[1, ] <= pop_mean_diff & pop_mean_diff <= ci_matrix_1000[2, ])
+```
+
+Comparing full population mean ans sampled measurements.
+
+```{r}
+# Confidence Interval of the mean of the entire populations (dat$AGE.mid) vs sampled measurements
+
+ci_combined <- data.frame()
+```
+
+
+
+
+GEO function
+```{r}
+# functions
+
+GEODataDownload <- function(DS, gpl, gsm, PlateAnnotInfo, GenerateMetaData, Technology) {
+    library(DESeq2)
+    library(limma)
+    library(data.table)
+    if (Technology == "Array") {
+        gset <- getGEO(DS)
+        if (length(gset) > 1) idx <- grep(gpl, attr(gset, "names")) else idx <- 1
+        gset <- gset[[idx]]
+        fvarLabels(gset) <- make.names(fvarLabels(gset))
+        comp <- gsub(" ", "", gsm)
+        comp <- gsub(",", "", comp)
+        gsms <- paste0(comp)
+        #### Set up raw names ####
+        sml <- c()
+        for (i in 1:nchar(gsms)) {
+            sml[i] <- substr(gsms, i, i)
+        }
+        ex <- exprs(gset)
+        qx <- as.numeric(quantile(ex, c(0., 0.25, 0.5, 0.75, 0.99, 1.0), na.rm = T))
+        LogC <- (qx[5] > 100) ||
+            (qx[6] - qx[1] > 50 && qx[2] > 0) ||
+            (qx[2] > 0 && qx[2] < 1 && qx[4] < 2)
+        if (LogC) {
+            ex[which(ex <= 0)] <- NaN
+            exprs(gset) <- log2(ex)
+        }
+        sml <- paste("G", sml, sep = "")
+        f1 <- as.factor(sml)
+        gset$description2 <- f1
+        design <- model.matrix(~ description2 + 0, gset)
+        colnames(design) <- levels(f1)
+        fit <- lmFit(gset, design)
+        cont.matrix <- makeContrasts(G1 - G0, levels = design)
+        fit2 <- contrasts.fit(fit, cont.matrix)
+        fit2 <- eBayes(fit2, 0.01)
+        tT <- topTable(fit2, adjust = "fdr", sort.by = "B", number = 25000000000)
+        #### subset ####
+        ex2 <- data.table(subset(tT, select = c("ID", "logFC", "P.Value", "adj.P.Val")))
+        ex2$ID <- as.character(ex2$ID)
+        #### annotate with gene names ####
+        plat <- PlateAnnotInfo[GPLID == gpl, ][, !"GPLID", with = FALSE]
+        if (nrow(plat) == 0) {
+            print(paste("There is no annotation information available for", gpl))
+        }
+        plat$ID <- as.character(plat$ID)
+        plat <- plat[!duplicated(plat$ID), ]
+        ex2 <- merge(plat, ex2, by = "ID")
+        ex2$ID <- as.character(ex2$ID)
+        exraw <- data.table(ex)
+        exraw$ID <- as.character(rownames(ex))
+        #### annotate raw data with gene names ####
+        ex2 <- merge(ex2, exraw, by = "ID")
+        #### Generate Meta Data ####
+        Pdat <- pData(gset)
+        #### Add Meta data ####
+        Pdat <- as.data.table(Pdat)
+        return(list(Data = ex2, MetaData = Pdat))
+    }
+
+    if (Technology == "RNAseq") {
+        ACC <- paste("acc=", DS, sep = "")
+        file <- paste("file=", DS, "_raw_exprs_GRCh38.p13_NCBI.tsv.gz", sep = "")
+        comp <- gsub(" ", "", gsm)
+        comp <- gsub(",", "", comp)
+        gsms <- paste0(comp)
+        #### Set up DEG names ####
+        urld <- "https://www.ncbi.nlm.nih.gov/geo/download/?format=file&type=rnaseq_exprs"
+        path <- paste(urld, ACC, file, sep = "&")
+        tbl <- as.matrix(data.table::fread(path, header = T, colClasses = "integer"), rownames = "GeneID")
+        exraw <- tbl
+        apath <- paste(urld, "type=rnaseq_exprs", "file=Human.GRCh38.p13.annot.tsv.gz", sep = "&")
+        annot <- tryCatch(data.table::fread(apath, header = T, quote = "", stringsAsFactors = F, data.table = F),
+            error = function(e) NULL
+        )
+        ## FALLBACK (only change to the notes' function): if NCBI serves a captcha page instead of the
+        ## annotation file, use NCBI's Homo_sapiens.gene_info (the same GeneID/Symbol/description source)
+        if (is.null(annot) || !all(c("GeneID", "Symbol", "Description") %in% names(annot))) {
+            annot <- data.table::fread("https://ftp.ncbi.nlm.nih.gov/gene/DATA/GENE_INFO/Mammalia/Homo_sapiens.gene_info.gz",
+                header = T, quote = "", stringsAsFactors = F, data.table = F
+            )
+            names(annot)[names(annot) == "#tax_id"] <- "tax_id"
+            annot <- annot[, c("GeneID", "Symbol", "description")]
+            names(annot)[3] <- "Description"
+        }
+        rownames(annot) <- annot$GeneID
+        sml <- strsplit(gsms, split = "")[[1]]
+        sel <- which(sml != "X")
+        sml <- sml[sel]
+        tbl <- tbl[, sel]
+        gs <- factor(sml)
+        groups <- make.names(c("Ctrl", "Tx"))
+        levels(gs) <- groups
+        sample_info <- data.frame(Group = gs, row.names = colnames(tbl))
+        keep <- rowSums(tbl >= 10) >= min(table(gs))
+        tbl <- tbl[keep, ]
+        ds <- DESeqDataSetFromMatrix(countData = tbl, colData = sample_info, design = ~Group)
+        ds <- DESeq(ds, test = "Wald", sfType = "poscount")
+        r <- results(ds, contrast = c("Group", groups[2], groups[1]), alpha = 0.05, pAdjustMethod = "fdr")
+        tT <- r[order(r$padj)[1:length(r$padj)], ]
+        tT <- merge(as.data.frame(tT), annot, by = 0, sort = F)
+        tT <- subset(tT, select = c("GeneID", "padj", "pvalue", "lfcSE", "stat", "log2FoldChange", "baseMean", "Symbol", "Description"))
+        #### subset ####
+        ex2 <- data.table(subset(tT, select = c("GeneID", "Symbol", "Description", "log2FoldChange", "pvalue", "padj")))
+        #### Adjust column names ####
+        setnames(ex2, c("GeneID", "Symbol", "Description"), c("ENTREZID", "SYMBOL", "GENENAME"))
+        #### Get Raw data ####
+        GeneID <- as.integer(rownames(exraw))
+        exraw <- as.data.table(exraw)
+        #### Update column names ####
+        exraw$ENTREZID <- GeneID
+        #### merge FC and raw data together ####
+        mer <- merge(ex2, exraw, by = "ENTREZID")
+        return(mer)
+    }
+}
+```
+#### 5. Building a linear model of the continuous variable as a function of expression for every gene in the dataset, and use confint() to obtain the confidence interval on the expression coefficient
+
+```{r}
+library(GEOquery)
+
+# loading data
+eset <- getGEO("GSE19420")[[1]]
+samples <- pData(eset)
+expr <- exprs(eset) # probes x samples, already log2 scale
+
+## characteristics order in this dataset: ch1 = group, .1 = age, .2 = bmi
+samples$bmi <- as.numeric(sub("bmi: ", "", samples$characteristics_ch1.2))
+bmi <- samples$bmi
+
+# Building a linear model of the continuous variable as a function of expression for every gene in the #dataset, and use confint() to obtain the confidence interval on the expression coefficient.
+
+gene_exp_stats <- data.frame(Genes = rownames(expr), ci_lower = NA, ci_upper = NA, pvalue = NA, slope = NA)
+
+for (i in 1:nrow(expr)) {
+    fit <- lm(bmi ~ as.numeric(expr[i, ]))
+    gene_exp_stats$ci_lower[i] <- confint(fit)[2, 1]
+    gene_exp_stats$ci_upper[i] <- confint(fit)[2, 2]
+    gene_exp_stats$pvalue[i] <- anova(fit)[["Pr(>F)"]][1]
+    gene_exp_stats$slope[i] <- coef(fit)[2]
+}
+
+order_by_pvalue <- gene_exp_stats[order(gene_exp_stats$pvalue), ]
+
+# plot of CI ordered by pvalue
+
+plot(gene_exp_stats$pvalue, gene_exp_stats$slope,
+    xlab = "Slope of bmi", ylab = "genes p-values (ascending order)",
+    main = " Per-gene slope and 95% CI, ordered by p-value", pch = ".",
+    ylim = c(-1500, 1500), cex = .00001
+)
+points(gene_exp_stats$pvalue, gene_exp_stats$ci_lower, col = "purple")
+points(gene_exp_stats$pvalue, gene_exp_stats$ci_upper, col = "lightblue")
+lines(gene_exp_stats$ci_upper, col = "gray60")
+abline(h = 0, lty = 2, col = "red")
+```
+
+
