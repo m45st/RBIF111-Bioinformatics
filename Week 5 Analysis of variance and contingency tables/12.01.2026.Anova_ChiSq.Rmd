@@ -44,11 +44,18 @@ erbb2_tumor <- as.numeric(mRNA_ex_BRCA["ERBB2", clin_dfr_BRCA$Sample_ID_Tumor]) 
 shapiro.test(erbb2_normal)
 shapiro.test(erbb2_tumor)
 
-hist(erbb2_normal)
-hist(erbb2_tumor)
+par(mfrow = c(1, 2))
+hist(erbb2_normal, main = "erbb2_normal tissue", xlab = "ERBB2 expression", col = "green")
+hist(erbb2_tumor, main = "erbb2_tumor tissue", xlab = "ERBB2 expression", col = "red")
+par(mfrow = c(1, 1))
 
+# Based on the shapiro.test results, we can conclude that the data is not normally distributed for both
+# normal and tumor tissues. This is further confirmed by the highly right skewed nature of the
+# histograms, which is not consistent with a normal distribution. So we performed a Wilcoxon rank
+# sum test.
 
-results_t.test <- t.test(erbb2_normal, erbb2_tumor)
+wilcox.test(erbb2_normal, erbb2_tumor, exact = F)
+results_t.test <- wilcox.test(erbb2_normal, erbb2_tumor)
 ```
 
 
