@@ -1,0 +1,58 @@
+---
+title: "12.01.2026.Anova_ChiSq"
+author: "Martin Djamongue"
+date: "2026-12-01"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = T, message = F, warning = F)
+```
+### Goal : investigating ERBB2 mRNA and RPPA protein expression and performing some additional analyses.
+
+
+#### Loading data.
+
+```{r}
+# reading csv data into R
+
+clin_dfr_BRCA <- read.csv("TCGA_BRCA_clinical_data.csv", header = T) # TCGA_BRCA_clinical_data.csv dataset
+
+mRNA_ex_BRCA <- read.csv("TCGA_BRCA_mRNA_expression.csv", header = T, row.names = 1) # TCGA_BRCA_mRNA_expression.csv
+
+RPPA_pro_exp_BRCA <- read.csv("TCGA_BRCA_RPPA_protein_expression.csv", header = T) # TCGA_BRCA_RPPA_protein_expression.csv
+
+# Cleaning and upadating variables names
+# i. renaming "X" to gene names in  mRNA_ex_BRCA
+# names(mRNA_ex_BRCA)[1] <- "Gene"
+```
+#### 1.a. Investigate whether the ERBB2 (HER2) mRNA expression is significantly different between normal and tumor tissues
+
+```{r}
+# checking the structure of the clinical data and selecting normal and tumor tissues
+
+erbb2_normal <- as.numeric(mRNA_ex_BRCA["ERBB2", clin_dfr_BRCA$Sample_ID_Normal]) # 5650 == ERBB2 index
+erbb2_tumor <- as.numeric(mRNA_ex_BRCA["ERBB2", clin_dfr_BRCA$Sample_ID_Tumor]) ## 5650 == ERBB2 index
+
+
+# t.test assessing between tumor and normal tissues
+# checking normality assumptions using Shapiro-Wilk test.
+
+# H0: data is normally distributed
+# H1: data is not normally distributed
+
+shapiro.test(erbb2_normal)
+shapiro.test(erbb2_tumor)
+
+hist(erbb2_normal)
+hist(erbb2_tumor)
+
+
+results_t.test <- t.test(erbb2_normal, erbb2_tumor)
+```
+
+
+```{r}
+
+```
+
