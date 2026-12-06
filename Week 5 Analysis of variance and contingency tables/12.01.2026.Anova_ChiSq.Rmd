@@ -41,8 +41,8 @@ erbb2_tumor <- as.numeric(mRNA_ex_BRCA["ERBB2", clin_dfr_BRCA$Sample_ID_Tumor]) 
 # H0: data is normally distributed
 # H1: data is not normally distributed
 
-shapiro.test(erbb2_normal)
-shapiro.test(erbb2_tumor)
+shapiro.test(erbb2_normal) # p-value = 1.746e-06 , we reject Ho:
+shapiro.test(erbb2_tumor) # p-value < 2.2e-16 , we reject Ho:
 
 par(mfrow = c(1, 2))
 hist(erbb2_normal, main = "erbb2_normal tissue", xlab = "ERBB2 expression", col = "green")
@@ -51,15 +51,160 @@ par(mfrow = c(1, 1))
 
 # Based on the shapiro.test results, we can conclude that the data is not normally distributed for both
 # normal and tumor tissues. This is further confirmed by the highly right skewed nature of the
-# histograms, which is not consistent with a normal distribution. So we performed a Wilcoxon rank
-# sum test.
+# histograms, which is not consistent with a normal distribution. But we will perform both paired and unpaired t tests as sample sizes are large.
 
-wilcox.test(erbb2_normal, erbb2_tumor, exact = F)
-results_t.test <- wilcox.test(erbb2_normal, erbb2_tumor)
+# unpaired t test
+# H0: The mean ERBB2 expression is the same in normal and tumor tissues.
+# H1: The mean ERBB2 expression is different in normal and tumor tissues.
+
+results_unpaired_t_test <- t.test(erbb2_normal, erbb2_tumor) # p-value = 0.00175
+results_unpaired_t_test
+
+# paired t test
+# H0: The mean ERBB2 expression is the same in normal and tumor tissues.
+# H1: The mean ERBB2 expression is different in normal and tumor tissues.
+
+results_paired_t_test <- t.test(erbb2_normal, erbb2_tumor, paired = T) # p-value = 0.001396
+results_paired_t_test
+```
+Conclusion: Both the unpaired and paired t-tests show a statistically significant difference in ERBB2 expression between normal and tumor tissues.
+(p-value = 0.00175 for unpaired t-test, p-value = 0.001396 for paired t-test) at alpha = 0.05 level.
+This suggest evidence against H0: The mean ERBB2 expression is the same in normal and tumor tissues.
+The appropriate test to go with will be the paired t-test as we are comparing the same samples in normal and tumor tissues in the same patients.
+This can be verified using patient ID's; which stays same between normal and tumor tissues.
+
+#### 1b. testing whether ERBB2 mRNA expression differs across Disease_Stage (Stage I through Stage IV; exclude any record that does not match one of these four levels)
+```{r}
+clin_dfr_BRCA$erbb2_tmr <- erbb2_tumor
+
+stage_levles <- c("Stage I", "Stage II", "Stage III", "Stage IV")
+dfr_ds <- clin_dfr_BRCA
+dfr_ds <- dfr_ds[dfr_ds$Disease_Stage %in% stage_levles, ]
+dfr_ds$Disease_Stage <- factor(dfr_ds$Disease_Stage, levels = stage_levles)
+
+aggregate(dfr_ds$erbb2_tmr ~ dfr_ds$Disease_Stage, FUN = "mean")
+# performing one-way ANOVA to test for differences in ERBB2 expression across disease stages.
+
+# H0: The mean ERBB2 expression is the same in all disease stages.
+# H1: The mean ERBB2 expression is different in at least one disease stage.
+
+anova_model <- lm(erbb2_tmr ~ Disease_Stage, data = dfr_ds)
+anova_res_tbl <- anova(anova_model) # p= 0.7153
+anova_res_tbl
+```
+Conclusion: The ANOVA test yields a p-value of 0.7153,F = 0.4815, with df(3, 98) which is well above the significance level of 0.05. This indicates that there is not sufficient statistical evidence to reject the null hypothesis.
+Therefore, we conclude that the mean ERBB2 mRNA expression does not differ significantly across the different disease stages (Stage I, II, III, and IV).
+The small F value suggest that MSbetween is not as large, hence a non significant p-value.
+Since the results is not significant, we do not need to perform post hoc tests such as tukeys HSD.
+
+#### 2.Fitting a logistic regression predicting ER-IHC status (Positive versus Negative; exclude indeterminate and NA records) from ERBB2 mRNA expression.
+```{r}
+# fitting logistic regression model, classifying tumor samples as ER-positive (1) or ER-negative (0).
+# fitting logistic regression model - ER-IHC as the response
+
+dfr_regg <- clin_dfr_BRCA[clin_dfr_BRCA$ER_Status_By_IHC %in% c("Positive", "Negative"), ]
+
+dfr_regg$positive_ER <- dfr_regg$ER_Status_By_IHC == "Positive"
+
+# Null and alternative hypotheses
+
+# H0: Beta_erbb2 = 0
+# H1: Beta_erbb2 != 0
+
+result_glm <- glm(positive_ER ~ erbb2_tmr, data = dfr_regg, family = "binomial")
+summary(result_glm)
+
+odd_ratio <- exp(coef(result_glm)) # odds ratio for ERBB2 expression in ER-positive vs ER-negative tumors
+odd_ratio
+conf_interval <- exp(confint(result_glm))
+conf_interval
+beta <- coef(result_glm)
+beta
+
+# plot - log transformed x-axis
+
+plot(log10(dfr_regg$erbb2_tmr), jitter(as.integer(dfr_regg$positive_ER), amount = 0.05),
+    pch = 16, cex = 0.6,
+    xlab = "log10(ERBB2 expression)", ylab = "ER status (1 = Positive)",
+    main = "Logistic fit: ER-IHC status vs ERBB2 expression"
+)
+xs <- seq(min(dfr_regg$erbb2_tmr), max(as.integer(dfr_regg$erbb2_tmr)), length.out = 200)
+lines(log10(xs), predict(result_glm, newdata = data.frame(erbb2_tmr = xs), type = "response"),
+    col = "steelblue", lwd = 2
+)
 ```
 
+Conclusion: the model produces an odds ratio of 0.9558 ( CI = 0.9999 - 1.000003) for ERBB2 expression in ER-positive tumors. with a p-value of 0.376,
+suggesting that ERBB2 expression is not significantly associated with ER-IHC status at alpha = 0.05 level. This 
+is further confirmed by the  confidence interval range which includes 1.
+Logistic regression is used over linear regression in this binary response variable case because our aim is to probablistically 
+model probability of ER-IHC status being positive or negative given ERBB2 expression.
+and since probability values must lie between 0 and 1, the logistic regression function which is s shaped curve (logistic curve), is used to model this relationship 
+to create constraints in extreme values in the predictor variable ERBB2 expression values.
+This wouldn't yield interpretable results in linear regression as bounds are not constrained to 0 and 1.
+
+#### 3.Oncologists are interested in the relationship between HER2-IHC and ER-IHC statuses 
+in breast cancer patients. Please perform a test to determine if there is a significant association 
+between HER2 and ER statuses in these patients
+```{r}
+# assessing association between HER2-IHC and ER-IHC statuses
+# in breast cancer patients.
+
+dfr_chisq <- clin_dfr_BRCA[(clin_dfr_BRCA$IHCHER2) %in% c("Positive", "Negative") & (clin_dfr_BRCA$ER_Status_By_IHC) %in% c("Positive", "Negative"), ]
+
+# contingency table
+
+her2_er_tabl <- table(dfr_chisq$IHCHER2, dfr_chisq$ER_Status_By_IHC)
+her2_er_tabl
+
+# Null and alternative hypotheses
+# H0:HER2-IHC and ER-IHC statuses are independent
+# H1:HER2-IHC and ER-IHC statuses are not independent
+chisq.test(her2_er_tabl)$expected
+
+# with one count < 5, we need to use fisher's exact test
+fisher.test(her2_er_tabl)
+```
+Conclusion: In assessing the association between HER2-IHC and ER-IHC statuses in breast cancer patients,
+the chi-squared test reveals one expected count less than 5. since this violates the assumption of the chi-squared test,
+fisher's exact test is used. 
+fisher's exact test yields a p-value of 0.0597, which is greater than the significance level of 0.05. This 
+indicates that there is not sufficient statistical evidence to reject the null hypothesis. Therefore, we conclude that 
+HER2-IHC and ER-IHC statuses are not significantly associated.
+
+
+#### 4.a. Using “overall survival months” and “overall survival status” as the time-to-event outcome,
+ fit a Cox proportional hazards model with ERBB2 (HER2) status as the predictor. 
+ Report and interpret the hazard ratio, its 95% confidence interval, and the associated p-value.
 
 ```{r}
+# loading survival package
+library(survival)
 
+dfr_survival_her2 <- clin_dfr_BRCA[clin_dfr_BRCA$IHCHER2 %in% c("Positive", "Negative"), ]
+dfr_survival_her2$positive_her2 <- as.numeric(dfr_survival_her2$IHCHER2 == "Positive")
+
+dfr_survival_her2$dead_her2 <- as.numeric(dfr_survival_her2$Overall_Survival_Status == "1:DECEASED")
+
+# Null and alternative hypotheses
+# H0: hazard ratio = 1
+# H1: hazard ratio != 1
+
+cox_model <- coxph(Surv(Overall_Survival_Months, dead_her2) ~ positive_her2, data = dfr_survival_her2)
+summary(cox_model)
+
+her2.surv <- Surv(dfr_survival_her2$Overall_Survival_Months, dfr_survival_her2$dead_her2)
+plot(survfit(her2.surv ~ dfr_survival_her2$positive_her2),
+    col = c(2, 4), xlab = "Months",
+    ylab = "Survival probability"
+)
+legend("bottomleft", legend = c("HER2-Negative", "HER2-Positive"), lwd = 1, col = c("blue", "red"))
 ```
 
+Conclusion: The Cox proportional hazards model yields a hazard ratio of 1.8294 (CI = 0.797 - 4.199) with a p-value of 0.154, which is greater than the significance level of 0.05. 
+This indicates that there is not sufficient statistical evidence to reject the null hypothesis. Patients who are HER2 positive have a 1.8294 ( 82.94%) times
+ higher risk of death compared to HER2 negative patients, but maybe be imprecise as ci95 = 0.797 - 4.199.
+The plot months vs survival probability supports the conclusion.
+
+
+#
