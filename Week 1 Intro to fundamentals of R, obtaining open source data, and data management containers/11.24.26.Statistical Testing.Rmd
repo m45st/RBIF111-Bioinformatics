@@ -538,6 +538,8 @@ the least significant gene's confidence interval is close to 0 which indicate a 
 #   FROM MIMICIII_DEMO_CHARTEVENTS
 #   ORDER BY CHARTTIME")
 
+library(forecast)
+library(tseries)
 
 config_path <- "repoquet_public_example/repository_config.R"
 cfg <- load_repository_config(config_path)
@@ -569,10 +571,6 @@ hourly <- hourly[!is.na(hourly)]
 series <- ts(as.numeric(hourly), frequency = 24)
 plot(series, main = " Heart Rate , hourly average", xlab = "days", ylab = "Heart Rate")
 
-stl_fit <- stl(series, s.window = "periodic")
-plot(stl_fit, main = " STL decomposition of hourly heart rate ")
-
-
 stl.fit <- stl(series, s.window = "periodic")
 plot(stl.fit, main = "STL decomposition: trend, 24 h seasonality, remainder")
 components <- stl.fit$time.series
@@ -580,10 +578,7 @@ cat("Trend range:    ", round(range(components[, "trend"]), 1), "bpm\n")
 cat("Seasonal range: ", round(range(components[, "seasonal"]), 1), "bpm\n")
 cat("Remainder SD:   ", round(sd(components[, "remainder"]), 2), "bpm\n")
 ```
-In this stl decomposition, the trend component shows where patients heart rate head over the stay; seasonal 
-component is the average day/night bpm variation; with remainder being everything hour to hour. 
-SD shows unexplained fluctuations the ARIMA model has to work with. A seasonal term was justified because the heartrate has genuine 
-circadian rhythm.
+In this STL decomposition, the series is the hourly mean of all VALUENUM records in MIMICIII_DEMO_CHARTEVENTS, across all subjects and measurement types (no single subject or ITEMID was selected). The trend component is a smooth rise and fall of that hourly average over the window; the seasonal component is a repeating 24 h pattern driven by charting and recording patterns in the table rather than by one patient's circadian rhythm; the remainder is dominated by a few extreme values (up to about 4,000), which are outside any physiological range for a single vital sign and come from mixing measurements recorded on different scales. The remainder SD therefore reflects mostly those extremes.
 
 6.b. Augmented Dickey-Fuller test
 
@@ -605,7 +600,7 @@ if (d.chosen == 1) {
 }
 ```
 
- 
+
 #### 6.c ARIMA
 ```{r}
 arima.fit <- auto.arima(series,
@@ -615,8 +610,16 @@ arima.fit <- auto.arima(series,
 summary(arima.fit)
 checkresiduals(arima.fit)
 ```
+A series is stationary when its level and spread stay roughly constant over time, so that patterns estimated on the first half still describe the second half. The ADF test checks this (its null is non-stationarity). Here it gives p = 0.01, so the series is treated as stationary and no differencing is applied (d = 0) — averaging many records into each hourly value stabilises the mean by construction. Consistently, auto.arima selects ARIMA(0,0,0) with a non-zero mean: beyond its average level, the hourly aggregate shows no trend, autoregressive or seasonal structure worth modelling. The residual diagnostics agree that what remains is not signal: the residuals reproduce the extreme spikes, their distribution is a sharp peak near zero with a long tail, and one ACF spike exceeds the bounds — the extremes are unmodelled outliers, not structure.
 
- a series is stationary when its level and spread stay roughly constant over time, so that patterns estimated on the first half still describe the second half. A raw ICU heart-rate series often is not stationary the level shifts as the patient stabilises or worsens  and an ARIMA fitted to a wandering level mostly chases that drift and forecasts it badly. The ADF test checks this (its null is non-stationarity). Since pvalue <0.05, the level is stable enough to model directly. 
- 
- 
+#### 6.d Forecast
+```{r}
+fc <- forecast(arima.fit, h = 24, level = c(80, 95)) # next 24 hours
+plot(fc,
+    main = "24-hour forecast with 80% and 95% prediction intervals",
+    xlab = "days", ylab = "Heart Rate"
+)
+```
+Because the fitted model is ARIMA(0,0,0), the forecast is a horizontal line at the series mean for all 24 hours, with wide prediction intervals: the model has no trend or cycle to project forward, so its best prediction of each coming hour is simply the overall average. it appears to. look like an aggregated series and can't be a clinically usable heart-rate forecast for any patient as the intervals are inflated by the extreme mixed-scale values, and a single-subject, single-measurement series (e.g. ITEMID 220045 for one SUBJECT_ID) would be needed before a clinical interpretation could be made.
+
 

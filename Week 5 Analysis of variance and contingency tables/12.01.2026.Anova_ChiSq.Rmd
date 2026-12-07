@@ -4,6 +4,8 @@ author: "Martin Djamongue"
 date: "2026-12-01"
 output: html_document
 ---
+Github: https://github.com/m45st/RBIF111-Bioinformatics/blob/main/Week%205%20Analysis%20of%20variance%20and%20contingency%20tables/12.01.2026.Anova_ChiSq.Rmd
+
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = T, message = F, warning = F)
@@ -207,4 +209,49 @@ This indicates that there is not sufficient statistical evidence to reject the n
 The plot months vs survival probability supports the conclusion.
 
 
-#
+#### 4.b. Fitting  either an accelerated failure time (AFT) model or a Gompertz model on the same outcome and predictor for  Comparison of the two models’ conclusions:
+
+```{r}
+aft_model <- survreg(Surv(Overall_Survival_Months, dead_her2) ~ positive_her2, 
+                     data = dfr_survival_her2, dist = "weibull")
+summary(aft_model)
+exp(coef(aft_model))
+aft_95_conf <- exp(confint(aft_model))
+aft_95_conf
+```
+Conclusion: Based on the AFT model, both agree. AFT model yields hazard ratio of 76.84% with a 95% CI = 0.5213215   1.132831 and
+ p-value of 0.18, which is greater than the significance level of 0.05. 
+Her2 positive patients survival is 76.84% of that of  Her2 negative patients survival, indicating a reduction in the survial time of 
+HER2-Positive group.
+The p-value in both Cox and AFT( 0.154 and 0.18) respectively are greater than 0.05, and the CI(s) include 1 and indicates agrrement 
+and same conclusion as mentioned above.
+
+#### 4.c. Suppose cause-of-death data were available and some patients died from causes unrelated to breast cancer.Explain, conceptually, how a Fine-Gray competing-risks model would change the interpretation of the HER2 hazard ratio you estimated in part (a), and why treating those unrelated deaths as ordinary censoring, the way the standard Cox model does, could be misleading.
+
+
+If unrelated deaths are treated as censoring, a cause-specific Cox model estimates the breast-cancer death rate among patients who are still alive. This can be misleading for predicting actual breast-cancer death risk, because patients who die from another cause can no longer die from breast cancer. The effect of HER2 may also relate to these competing deaths, so the difference in hazard ratios is not necessarily in one direction. 
+ A Fine–Gray model accounts for competing deaths and estimates how HER2 is associated with the real-world cumulative incidence of breast-cancer death.
+ 
+
+ #### 5. The Background for this assignment describes HER2-low disease, tumors that are IHC-equivocal rather than clearly positive or negative, as a clinically important category now that ADCs like TDXd can target it.Using the tumor samples, test whether ERBB2 mRNA expression in HER2-IHC Equivocal patients is practically equivalent to ERBB2 mRNA expression in HER2-IHC Negative patients (exclude Positive, indeterminate, and NA records).
+ 
+```{r}
+dfr_equivocal_negative <- clin_dfr_BRCA[(clin_dfr_BRCA$IHCHER2) %in% c("Equivocal", "Negative"), ]
+
+
+erbb2_eq <- dfr_equivocal_negative$erbb2_tmr[dfr_equivocal_negative$IHCHER2 == "Equivocal"]
+erbb2_neg <- dfr_equivocal_negative$erbb2_tmr[dfr_equivocal_negative$IHCHER2 == "Negative"]
+
+pooled.sd <- sd(dfr_equivocal_negative$erbb2_tmr)
+delta <- 0.5 * pooled.sd
+delta
+t.test(erbb2_eq, erbb2_neg)
+
+t.test(erbb2_eq + delta, erbb2_neg, alternative = "greater") 
+
+t.test(erbb2_eq - delta, erbb2_neg, alternative = "less")  
+
+```
+ 
+
+
