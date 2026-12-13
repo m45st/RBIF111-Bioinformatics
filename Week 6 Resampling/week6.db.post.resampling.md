@@ -67,3 +67,61 @@ Bonferroni is like halting the entire airport if there is even a 5% chance of le
 2.  Checking trial results again and again increases the chance of a false positive. Each check gives the trial another chance to find a result that looks meaningful just by chance. So even if each check has a small chance of a false alarm, the chance grows when the results are checked several times without adjusting the rules. For example, checking the results four times can raise the chance of a false positive from five percent to about twelve percent. 
 
 I'd assume it's like rolling a twenty-sided die and hoping for one specific number. One roll has a small chance of success, but the chance of getting that number goes up if you roll several times. Repeatedly checking trial results works in the same way.
+
+# ---------------
+
+by Heidy Lopez Lopez - Saturday, December 5, 2026, 12:31 AM
+The p < 0.05 cutoff works for one test. But when we study 12,000 genes, we do one test for each gene, so the 5% error is 5% of a very big number. That means we can get many false positives, just by chance.
+
+If there is no real difference between men and women in any gene, we can cut the p-values from 0 to 1 into boxes of the same size: 0 to 0.05, 0.05 to 0.10, 0.10 to 0.15, and so on until 1. The same number of genes falls in each box. So the genes in the first box (0 to 0.05) look significant, but they are only there by chance.
+
+With genes, it is not a good idea to use 0.05 as the margin of error. That is why there are other calculations, like Bonferroni and FDR. They try to make the cutoff tighter, to study the real differences in gene expression better and avoid false positives.
+
+Bonferroni wants to know if there is at least one gene in the study that is a false positive. Instead of 0.05, it uses 0.05 divided by the total number of genes. This gives a value much lower than 0.05, and this is the value used to decide if a result is due to chance or not. But Bonferroni can throw away genes that are really significant, so we can lose information.
+
+FDR works differently. It looks at each gene individually and puts them in a kind of ranking, where each gene has its own cutoff: a value above which it can be a false positive. FDR is not weaker, it is more flexible. It lets us find more genes that could be useful. But FDR says: we found more genes, but we have an error rate among them.
+
+Hello @Heidy,
+
+Hi, I liked your p-value box analogy explanation. It's clear and more intuitive as it puts the number of false positives that could occur solely by chance into perspective. With that in mind, it is clear and correct that under the null, the 12,000 p-values spread evenly across 0 to 1, so about 600 genes fall below 0.05 with no real signal.
+Quick one, does the does the Bonferroni tests if there is at least one false positive gene OR does it control the chance of any false positive among all tests.
+
+FDR is different like you mentioned. FDR guarantees that, among the genes we call significant, only about 5% are expected to be false positives on average.
+So FDR is not just "looser Bonferroni," it controls the proportion of false positives among significant results rather than the probability of making at least one false discovery. 
+
+A situation where Bonferroni might be preferred despite its lower power is in a confirmatory study or a first safety claim where one false gene could waste a lot of money or lead to a wrong biological story. Here, it's a very costly error to make so no false positives at all can be tolerated.
+
+
+the researcher wants "no false positives at all, please," and accepts missing some real genes.
+
+Reply to Classmate 2
+Your cumulative-data point is the key one, and I agree with your 14% simulation figure. Nice job explaining that the looks are not independent, so you cannot just multiply 5% by 5.
+
+On O'Brien-Fleming: the boundary is very strict early and gets easier later. That means an early stop needs a very large apparent effect, because early data are noisy. The implication is that O'Brien-Fleming tends to declare a true effect later in the trial, unless the effect is very strong. It protects early looks well but gives up some power for large early effects.
+
+Link to Week 6 Part 2: the two problems are cousins, not twins. Both come from making many chances to reject the null. But testing 12,000 genes uses many different hypotheses at once, while repeated looks use the same hypothesis on overlapping data. Because the looks are correlated, the inflation is smaller than the gene case, which is why you got about 14% instead of 25%.
+
+
+
+#------------
+
+
+I think you make a great breakdown of the multiple testing problem. To clarify the guarantees; Bonferroni controls the Family-Wise Error Rate (FWER), guaranteeing the probability of any false positive is ≤ 5%. FDR controls the proportion of false discoveries among all rejected hypotheses, not the total count, yes?
+Your O’Brien-Fleming explanation is spot on. By making early boundaries extremely strict, it minimizes the chance of stopping on noisy early data, meaning true effects are most likely declared at later looks when sample sizes are larger.
+
+Regarding your question: the comparison is structural, not conceptual. Both Bonferroni and Pocock control the same metric (FWER/overall false positive rate), just with different spending functions. Bonferroni is like Pocock (fixed strict thresholds); O’Brien-Fleming is like an adaptive spending function. Neither controls FDR.
+
+On your final point, the repeated-looks problem is conceptually similar to testing 12,000 genes: both inflate the false positive rate by multiplying the chances of a random "hit." However, in trials, the tests are correlated (accumulating data), whereas gene tests are often treated as independent
+
+Hello @Shanon,
+I think you make a great breakdown of the multiple testing problem.
+
+To clarify the guarantees: Bonferroni controls the Family-Wise Error Rate (FWER), guaranteeing the probability of any false positive is ≤ 5%. FDR controls the proportion of false discoveries among all rejected hypotheses, not the total count.
+
+Your O’Brien-Fleming explanation is intuitive to follow. By making early boundaries extremely strict, it minimizes the chance of stopping on noisy early data, meaning true effects are most likely declared at later looks when sample sizes are larger.
+
+Regarding your question, I think the comparison is structural, not conceptual. Both Bonferroni and Pocock control the same metric (FWER/overall false positive rate), just with different spending functions. Bonferroni is like Pocock (fixed strict thresholds); O’Brien-Fleming is like an adaptive spending function. Neither controls FDR.
+
+On your final point, the repeated-looks problem is conceptually similar to testing 12,000 genes where both are likely to inflate the false positive rate by multiplying the chances of a random "hit." 
+What trials happens in trials is the accumulated 
+However, in trials, the tests are correlated (accumulating data), whereas gene tests are often treated as independent.

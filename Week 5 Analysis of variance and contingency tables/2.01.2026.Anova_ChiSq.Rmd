@@ -1,0 +1,25 @@
+---
+title: "12.01.2026.Anova_ChiSq"
+author: "Martin Djamongue"
+date: "2026-12-01"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = T, message = F, warning = F)
+```
+### Goal : investigating ERBB2 mRNA and RPPA protein expression and performing some additional analyses.
+
+
+#### 1.a Investigate whether the ERBB2 (HER2) mRNA expression is significantly different between normal and tumor tissues
+
+```{r}
+#reading csv data into R
+
+dfr_erbb2 <- read.csv( "TCGA_BRCA_mRNA_expression.csv" , header = T , stringsAsFactors = T ) # TCGA_BRCA_mRNA_expression.csv dataset
+head(dfr_erbb2)
+
+```
+
+
+

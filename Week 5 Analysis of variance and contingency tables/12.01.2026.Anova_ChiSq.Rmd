@@ -252,6 +252,26 @@ t.test(erbb2_eq + delta, erbb2_neg, alternative = "greater")
 t.test(erbb2_eq - delta, erbb2_neg, alternative = "less")  
 
 ```
+
+The ordinary t-test was not significant (p = 0.077), but that does not show the groups are equivalent. TOST also fails: the 90% CI (319, 8,123) extends beyond the equivalence limits ±4,854.
+
+So equivalence is not established; the small Equivocal group (n = 8) leaves the result uncertain. The estimate leans toward higher ERBB2 expression in Equivocal tumors, but the data are inconclusive.
  
+
+#### 6.
+
+```{r}
+
+dfr_expo <- clin_dfr_BRCA[clin_dfr_BRCA$IHCHER2 %in% c("Positive", "Negative"), ]
+dfr_expo$<- as.integer(d6$IHCHER2 == "Positive")
+dfr_expo$death <- as.integer(d6$Overall_Survival_Status == "1:DECEASED")
+table(HER2pos = d6$HER2pos, death = d6$death)
+
+
+p.pos <- mean(d6$death[d6$HER2pos == 1]); n.pos <- sum(d6$HER2pos == 1)
+p.neg <- mean(d6$death[d6$HER2pos == 0]); n.neg <- sum(d6$HER2pos == 0)
+rd <- p.pos - p.neg                                  # risk difference (increase)
+se.rd <- sqrt(p.pos * (1 - p.pos) / n.pos + p.neg * (1 - p.neg) / n.neg)
+```
 
 
