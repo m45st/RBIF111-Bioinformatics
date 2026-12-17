@@ -1,5 +1,6 @@
 
-
+library(ppcor)
+library(ALL); data(ALL)
 #####################
 #### Week 7 code ####
 #####################
