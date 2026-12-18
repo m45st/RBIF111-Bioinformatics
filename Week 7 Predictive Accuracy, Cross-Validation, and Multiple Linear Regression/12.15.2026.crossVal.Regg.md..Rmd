@@ -25,59 +25,30 @@ library(ppcor)
 library(pROC)
 ```
 
-```{r}
-
-d2r.34852 <- " The data.frame built in part (a)"
-n.sim <- 100 # "number of times we want to rerun the whole procedure (crossval or boot)"
-n.xval <- 5 # "number of crossvalidations (we want 5x crossval)"
-mse.xval <- "Create a numeric vector to save MSEs for crossval"
-# Create a list to save MSEs for 3 boots (10, 100, 1000) we are going to test:
-mse.boot <- list("n10"=numeric(),"n100"=numeric(),"n1000"=numeric())
-# we run a single loop here, n.sim times, in which we rerun both 5x crossval and boots
-for ( i.sim in 1:n.sim ) { # rerun the whole 5x-crossval and boot multiple times:
- s2.xval <- "Create an empty numeric vector"
-
- xval.grps <- "split data randomly into 5 groups for the current rerun of 5x crossval:"
- for ( i.xval in 1:n.xval ) { # run crossval 5 times
- test.df <- "select training data"
- train.df <- "Select the test data"
- lm.xval <- "fit the linear model on the training data only"
- test.pred <- "Use the model to predict on test data"
- s2.xval <- "Perform squared error on the test and concatenate with s2.val"
- }
- mse.xval[i.sim] <- "save mean error for the current rerun"
- # Run bootstrap sizes: 10, 100, and 1000:
- for ( n.boot in c(10,100,1000) ) {
- s2.boot <- "Create an empty numeric vector"
- n.obs <- dim(d2r.34852)[1]
- for ( i.boot in 1:n.boot ) {
- train.idx <- "sample indexes of the training set:"
- test.idx <- "get the indexes of the test data:"
- train.df <- "extract the training data"
- test.df <- "Extract the test data"
- lm.boot <- "fit the model on the training set"
- test.pred <- "use the model to predict on test"
- s2.boot <- "calculate squared errors and concatenate with s2.boot"
- }
- # Save results in mse.boot list
- }
-}
-```
-
-
 ```{r helpers}
-library(ALL); data(ALL)
-library(limma); library(glmnet); library(ppcor); library(pROC)
+library(ALL)
+data(ALL)
+library(limma)
+library(glmnet)
+library(ppcor)
+library(pROC)
 
-best.genes <- function(X, X2, y, idx, k = 1) {  # X: samples x genes
-  n <- length(idx); cnt <- tabulate(idx, nbins = nrow(X))
-  m <- crossprod(cbind(cnt, cnt * y), X)
-  sx <- m[1, ]; sxy <- m[2, ]; sxx <- as.numeric(crossprod(cnt, X2))
-  sy <- sum(cnt * y); syy <- sum(cnt * y^2)
-  r <- (sxy - sx * sy / n) / sqrt((sxx - sx^2 / n) * (syy - sy^2 / n))
-  names(r) <- colnames(X)
-  if (k == 1) names(which.max(abs(r)))
-  else names(sort(abs(r), decreasing = TRUE))[1:k]
+best.genes <- function(X, X2, y, idx, k = 1) { # X: samples x genes
+    n <- length(idx)
+    cnt <- tabulate(idx, nbins = nrow(X))
+    m <- crossprod(cbind(cnt, cnt * y), X)
+    sx <- m[1, ]
+    sxy <- m[2, ]
+    sxx <- as.numeric(crossprod(cnt, X2))
+    sy <- sum(cnt * y)
+    syy <- sum(cnt * y^2)
+    r <- (sxy - sx * sy / n) / sqrt((sxx - sx^2 / n) * (syy - sy^2 / n))
+    names(r) <- colnames(X)
+    if (k == 1) {
+        names(which.max(abs(r)))
+    } else {
+        names(sort(abs(r), decreasing = TRUE))[1:k]
+    }
 }
 ```
 
@@ -87,18 +58,22 @@ best.genes <- function(X, X2, y, idx, k = 1) {  # X: samples x genes
 
 ```{r q1a}
 date.cr.t <- strptime(as.character(pData(ALL)$date.cr), "%m/%d/%Y")
-diag.t    <- strptime(as.character(pData(ALL)$diagnosis), "%m/%d/%Y")
-x.d2r <- as.numeric(date.cr.t - diag.t)          # days-to-remission
+diag.t <- strptime(as.character(pData(ALL)$diagnosis), "%m/%d/%Y")
+x.d2r <- as.numeric(date.cr.t - diag.t) # days-to-remission
 d2r.34852 <- data.frame(G = exprs(ALL)["34852_g_at", ], D2R = x.d2r)
-d2r.34852 <- d2r.34852[!is.na(d2r.34852$D2R), ]  # 96 complete cases
+d2r.34852 <- d2r.34852[!is.na(d2r.34852$D2R), ] # 96 complete cases
 lm.34852 <- lm(D2R ~ G, d2r.34852)
 anova(lm.34852)
-pred <- predict(lm.34852); ybar <- mean(d2r.34852$D2R)
-ss.model <- sum((pred - ybar)^2)                 # explained by fit
-ss.resid <- sum((d2r.34852$D2R - pred)^2)        # unexplained
-c(SS.model = ss.model, MS.model = ss.model / 1,
-  SS.resid = ss.resid, MS.resid = ss.resid / (nrow(d2r.34852) - 2))
-summary(lm.34852)$coef; summary(lm.34852)$r.squared
+pred <- predict(lm.34852)
+ybar <- mean(d2r.34852$D2R)
+ss.model <- sum((pred - ybar)^2) # explained by fit
+ss.resid <- sum((d2r.34852$D2R - pred)^2) # unexplained
+c(
+    SS.model = ss.model, MS.model = ss.model / 1,
+    SS.resid = ss.resid, MS.resid = ss.resid / (nrow(d2r.34852) - 2)
+)
+summary(lm.34852)$coef
+summary(lm.34852)$r.squared
 ```
 
 Manual values match `anova()` exactly: SS(model) = 6,000.1, SS(resid) =
@@ -109,53 +84,60 @@ Note D2R min = 4 days vs second-smallest 34 — the outlier in 1c.
 ## 1b. Stability: 5-fold CV vs bootstrap (n = 10, 100, 1000)
 
 ```{r q1b}
-set.seed(1)
-n.sim <- 100   # number of times we rerun the whole procedure (crossval or boot)
-n.xval <- 5    # number of crossvalidations (we want 5x crossval)
-mse.xval <- numeric(n.sim)  # numeric vector to save MSEs for crossval
+n.sim <- 100 # number of times we rerun the whole procedure (crossval or boot)
+n.xval <- 5 # number of crossvalidations (we want 5x crossval)
+mse.xval <- numeric(n.sim) # numeric vector to save MSEs for crossval
 # list to save MSEs for 3 boots (10, 100, 1000) we are going to test:
-mse.boot <- list("n10" = numeric(n.sim), "n100" = numeric(n.sim),
-                 "n1000" = numeric(n.sim))
+mse.boot <- list(
+    "n10" = numeric(n.sim), "n100" = numeric(n.sim),
+    "n1000" = numeric(n.sim)
+)
 # single loop, n.sim times, rerunning both 5x crossval and boots:
 for (i.sim in 1:n.sim) {
-  s2.xval <- numeric()  # empty numeric vector for squared errors
-  # split data randomly into 5 groups for the current rerun:
-  xval.grps <- sample(1:dim(d2r.34852)[1] %% n.xval + 1)
-  for (i.xval in 1:n.xval) {  # run crossval 5 times
-    test.df  <- d2r.34852[xval.grps == i.xval, ]   # select test data
-    train.df <- d2r.34852[xval.grps != i.xval, ]   # select training data
-    lm.xval  <- lm(D2R ~ G, train.df)  # fit model on training data only
-    test.pred <- predict(lm.xval, test.df)         # predict on test data
-    # squared error on the test, concatenate with s2.xval:
-    s2.xval <- c(s2.xval, (test.pred - test.df$D2R)^2)
-  }
-  mse.xval[i.sim] <- mean(s2.xval)  # save mean error for current rerun
-  # bootstrap sizes 10, 100, 1000:
-  for (n.boot in c(10, 100, 1000)) {
-    s2.boot <- numeric()            # empty numeric vector
-    n.obs <- dim(d2r.34852)[1]
-    for (i.boot in 1:n.boot) {
-      train.idx <- sample(n.obs, replace = TRUE)   # training indexes
-      test.idx  <- (1:n.obs)[!(1:n.obs) %in% train.idx]  # test indexes
-      train.df <- d2r.34852[train.idx, ]  # extract training data
-      test.df  <- d2r.34852[test.idx, ]   # extract test data (out-of-bag)
-      lm.boot  <- lm(D2R ~ G, train.df)   # fit model on training set
-      test.pred <- predict(lm.boot, test.df)  # predict on test
-      # squared errors, concatenate with s2.boot:
-      s2.boot <- c(s2.boot, (test.pred - test.df$D2R)^2)
+    s2.xval <- numeric() # empty numeric vector for squared errors
+    # split data randomly into 5 groups for the current rerun:
+    xval.grps <- sample(1:dim(d2r.34852)[1] %% n.xval + 1)
+    for (i.xval in 1:n.xval) { # run crossval 5 times
+        test.df <- d2r.34852[xval.grps == i.xval, ] # select test data
+        train.df <- d2r.34852[xval.grps != i.xval, ] # select training data
+        lm.xval <- lm(D2R ~ G, train.df) # fit model on training data only
+        test.pred <- predict(lm.xval, test.df) # predict on test data
+        # squared error on the test, concatenate with s2.xval:
+        s2.xval <- c(s2.xval, (test.pred - test.df$D2R)^2)
     }
-    mse.boot[[paste0("n", n.boot)]][i.sim] <- mean(s2.boot)  # save in list
-  }
+    mse.xval[i.sim] <- mean(s2.xval) # save mean error for current rerun
+    # bootstrap sizes 10, 100, 1000:
+    for (n.boot in c(10, 100, 1000)) {
+        s2.boot <- numeric() # empty numeric vector
+        n.obs <- dim(d2r.34852)[1]
+        for (i.boot in 1:n.boot) {
+            train.idx <- sample(n.obs, replace = TRUE) # training indexes
+            test.idx <- (1:n.obs)[!(1:n.obs) %in% train.idx] # test indexes
+            train.df <- d2r.34852[train.idx, ] # extract training data
+            test.df <- d2r.34852[test.idx, ] # extract test data (out-of-bag)
+            lm.boot <- lm(D2R ~ G, train.df) # fit model on training set
+            test.pred <- predict(lm.boot, test.df) # predict on test
+            # squared errors, concatenate with s2.boot:
+            s2.boot <- c(s2.boot, (test.pred - test.df$D2R)^2)
+        }
+        mse.boot[[paste0("n", n.boot)]][i.sim] <- mean(s2.boot) # save in list
+    }
 }
-rbind(CV       = c(mean = mean(mse.xval),       sd = sd(mse.xval)),
-      boot.n10 = c(mean = mean(mse.boot$n10),   sd = sd(mse.boot$n10)),
-      boot.n100  = c(mean = mean(mse.boot$n100),  sd = sd(mse.boot$n100)),
-      boot.n1000 = c(mean = mean(mse.boot$n1000), sd = sd(mse.boot$n1000)))
-boxplot(list("5-fold CV" = mse.xval, "boot n=10" = mse.boot$n10,
-             "boot n=100" = mse.boot$n100, "boot n=1000" = mse.boot$n1000),
-        ylab = "per-run MSE (days^2)",
-        main = "Q1b: stability of MSE assessment over 100 reruns")
-abline(h = summary(lm.34852)$sigma^2, col = "red", lty = 2)  # in-sample
+rbind(
+    CV = c(mean = mean(mse.xval), sd = sd(mse.xval)),
+    boot.n10 = c(mean = mean(mse.boot$n10), sd = sd(mse.boot$n10)),
+    boot.n100 = c(mean = mean(mse.boot$n100), sd = sd(mse.boot$n100)),
+    boot.n1000 = c(mean = mean(mse.boot$n1000), sd = sd(mse.boot$n1000))
+)
+boxplot(
+    list(
+        "5-fold CV" = mse.xval, "boot n=10" = mse.boot$n10,
+        "boot n=100" = mse.boot$n100, "boot n=1000" = mse.boot$n1000
+    ),
+    ylab = "per-run MSE (days^2)",
+    main = "Q1b: stability of MSE assessment over 100 reruns"
+)
+abline(h = summary(lm.34852)$sigma^2, col = "red", lty = 2) # in-sample
 ```
 
 All methods centre at MSE ≈ 204–209, above in-sample σ² = 196.7.
@@ -167,28 +149,33 @@ above CV because its training sets hold only ~63% unique patients vs 80%.
 ## 1c. Effect of the lowest-D2R outlier
 
 ```{r q1c}
-i.min <- which.min(d2r.34852$D2R); d2r.34852[i.min, ]  # G = 5.01, D2R = 4
-coef(lm(D2R ~ G, d2r.34852))["G"]; coef(lm(D2R ~ G, d2r.34852[-i.min, ]))["G"]
-d2r.wo <- d2r.34852[-i.min, ]   # remove smallest-D2R record
+i.min <- which.min(d2r.34852$D2R)
+d2r.34852[i.min, ] # G = 5.01, D2R = 4
+coef(lm(D2R ~ G, d2r.34852))["G"]
+coef(lm(D2R ~ G, d2r.34852[-i.min, ]))["G"]
+d2r.wo <- d2r.34852[-i.min, ] # remove smallest-D2R record
 set.seed(2)
 mse.xval.wo.out <- numeric(n.sim)
-for (i.sim in 1:n.sim) {         # rerun 5-fold CV multiple times
-  xval.grps <- sample(1:dim(d2r.wo)[1] %% n.xval + 1)
-  s2.xval <- numeric()
-  for (i.xval in 1:n.xval) {
-    test.df  <- d2r.wo[xval.grps == i.xval, ]
-    train.df <- d2r.wo[xval.grps != i.xval, ]
-    lm.xval  <- lm(D2R ~ G, train.df)
-    test.pred <- predict(lm.xval, test.df)
-    s2.xval <- c(s2.xval, (test.pred - test.df$D2R)^2)
-  }
-  mse.xval.wo.out[i.sim] <- mean(s2.xval)
+for (i.sim in 1:n.sim) { # rerun 5-fold CV multiple times
+    xval.grps <- sample(1:dim(d2r.wo)[1] %% n.xval + 1)
+    s2.xval <- numeric()
+    for (i.xval in 1:n.xval) {
+        test.df <- d2r.wo[xval.grps == i.xval, ]
+        train.df <- d2r.wo[xval.grps != i.xval, ]
+        lm.xval <- lm(D2R ~ G, train.df)
+        test.pred <- predict(lm.xval, test.df)
+        s2.xval <- c(s2.xval, (test.pred - test.df$D2R)^2)
+    }
+    mse.xval.wo.out[i.sim] <- mean(s2.xval)
 }
-c(with.mean = mean(mse.xval), with.sd = sd(mse.xval),
-  without.mean = mean(mse.xval.wo.out), without.sd = sd(mse.xval.wo.out))
+c(
+    with.mean = mean(mse.xval), with.sd = sd(mse.xval),
+    without.mean = mean(mse.xval.wo.out), without.sd = sd(mse.xval.wo.out)
+)
 boxplot(list("with outlier" = mse.xval, "without outlier" = mse.xval.wo.out),
-        ylab = "per-run CV MSE (days^2)",
-        main = "Q1c: CV MSE with vs without the D2R = 4 outlier")
+    ylab = "per-run CV MSE (days^2)",
+    main = "Q1c: CV MSE with vs without the D2R = 4 outlier"
+)
 ```
 
 One patient of 96 inflates CV MSE 184.9 → 204.5 (+10%) and steepens the
@@ -203,64 +190,75 @@ genes. Setup follows the suggested structure; the `lmFit` route on the
 full data confirms the fast ranking's top-5.
 
 ```{r q2-setup}
-exprs.tmp <- exprs(ALL)[, !is.na(x.d2r)]  # all genes, patients with known D2R
-d2r.tmp   <- x.d2r[!is.na(x.d2r)]
+exprs.tmp <- exprs(ALL)[, !is.na(x.d2r)] # all genes, patients with known D2R
+d2r.tmp <- x.d2r[!is.na(x.d2r)]
 design.matrix <- cbind(rep(1, length(d2r.tmp)), d2r.tmp)
 colnames(design.matrix) <- c("Int", "days2remiss")
 topTable(eBayes(lmFit(exprs.tmp, design.matrix)), "days2remiss", number = 5)
-X.all <- t(exprs.tmp); X2.all <- X.all^2
-best.genes(X.all, X2.all, d2r.tmp, seq_along(d2r.tmp), k = 5)  # same top-5
+X.all <- t(exprs.tmp)
+X2.all <- X.all^2
+best.genes(X.all, X2.all, d2r.tmp, seq_along(d2r.tmp), k = 5) # same top-5
 ```
 
 ## 2a. One-gene model, gene selected anew
 
 ```{r q2a}
-set.seed(3)
-all.best.xval.genes <- character(); mse.xval.anew <- numeric(n.sim)
-all.best.boot.genes <- character(); mse.boot.anew <- numeric(n.sim)
+all.best.xval.genes <- character()
+mse.xval.anew <- numeric(n.sim)
+all.best.boot.genes <- character()
+mse.boot.anew <- numeric(n.sim)
 n.obs <- length(d2r.tmp)
 for (i.sim in 1:n.sim) {
-  xval.grps <- sample(1:n.obs %% n.xval + 1)  # random 5 groups
-  s2.xval <- numeric()
-  for (i.xval in 1:n.xval) {  # run 5 crossvals
-    train.idx <- which(xval.grps != i.xval); test.idx <- which(xval.grps == i.xval)
-    # fit all genes against D2R on training set only (12K models),
-    # select best gene, save it:
-    best.gene <- best.genes(X.all, X2.all, d2r.tmp, train.idx, k = 1)
-    all.best.xval.genes <- c(all.best.xval.genes, best.gene)
-    # dataframe of best gene; subset training / testing:
-    tmp.df <- data.frame(G = X.all[, best.gene], D2R = d2r.tmp)
-    lm.xval <- lm(D2R ~ G, tmp.df[train.idx, ])     # train linear model
-    test.pred <- predict(lm.xval, tmp.df[test.idx, ])  # prediction
-    s2.xval <- c(s2.xval, (test.pred - tmp.df$D2R[test.idx])^2)
-  }
-  mse.xval.anew[i.sim] <- mean(s2.xval)  # MSE for the whole crossval
-  # bootstrap, n = 100, same idea:
-  s2.boot <- numeric()
-  for (i.boot in 1:100) {
-    train.idx <- sample(n.obs, replace = TRUE)
-    test.idx  <- (1:n.obs)[!(1:n.obs) %in% train.idx]
-    best.gene <- best.genes(X.all, X2.all, d2r.tmp, train.idx, k = 1)
-    all.best.boot.genes <- c(all.best.boot.genes, best.gene)
-    tmp.df <- data.frame(G = X.all[, best.gene], D2R = d2r.tmp)
-    lm.boot <- lm(D2R ~ G, tmp.df[train.idx, ])
-    test.pred <- predict(lm.boot, tmp.df[test.idx, ])
-    s2.boot <- c(s2.boot, (test.pred - tmp.df$D2R[test.idx])^2)
-  }
-  mse.boot.anew[i.sim] <- mean(s2.boot)
+    xval.grps <- sample(1:n.obs %% n.xval + 1) # random 5 groups
+    s2.xval <- numeric()
+    for (i.xval in 1:n.xval) { # run 5 crossvals
+        train.idx <- which(xval.grps != i.xval)
+        test.idx <- which(xval.grps == i.xval)
+        # fit all genes against D2R on training set only (12K models),
+        # select best gene, save it:
+        best.gene <- best.genes(X.all, X2.all, d2r.tmp, train.idx, k = 1)
+        all.best.xval.genes <- c(all.best.xval.genes, best.gene)
+        # dataframe of best gene; subset training / testing:
+        tmp.df <- data.frame(G = X.all[, best.gene], D2R = d2r.tmp)
+        lm.xval <- lm(D2R ~ G, tmp.df[train.idx, ]) # train linear model
+        test.pred <- predict(lm.xval, tmp.df[test.idx, ]) # prediction
+        s2.xval <- c(s2.xval, (test.pred - tmp.df$D2R[test.idx])^2)
+    }
+    mse.xval.anew[i.sim] <- mean(s2.xval) # MSE for the whole crossval
+    # bootstrap, n = 100, same idea:
+    s2.boot <- numeric()
+    for (i.boot in 1:100) {
+        train.idx <- sample(n.obs, replace = TRUE)
+        test.idx <- (1:n.obs)[!(1:n.obs) %in% train.idx]
+        best.gene <- best.genes(X.all, X2.all, d2r.tmp, train.idx, k = 1)
+        all.best.boot.genes <- c(all.best.boot.genes, best.gene)
+        tmp.df <- data.frame(G = X.all[, best.gene], D2R = d2r.tmp)
+        lm.boot <- lm(D2R ~ G, tmp.df[train.idx, ])
+        test.pred <- predict(lm.boot, tmp.df[test.idx, ])
+        s2.boot <- c(s2.boot, (test.pred - tmp.df$D2R[test.idx])^2)
+    }
+    mse.boot.anew[i.sim] <- mean(s2.boot)
 }
-rbind("CV fixed gene (Q1b)" = c(mean = mean(mse.xval),      sd = sd(mse.xval)),
-      "boot100 fixed gene"  = c(mean = mean(mse.boot$n100), sd = sd(mse.boot$n100)),
-      "CV gene anew"        = c(mean = mean(mse.xval.anew), sd = sd(mse.xval.anew)),
-      "boot100 gene anew"   = c(mean = mean(mse.boot.anew), sd = sd(mse.boot.anew)))
-boxplot(list("CV\nfixed gene" = mse.xval, "boot\nfixed gene" = mse.boot$n100,
-             "CV\ngene anew" = mse.xval.anew, "boot\ngene anew" = mse.boot.anew),
-        ylab = "per-run MSE (days^2)",
-        main = "Q2a: fixed pre-selected gene vs gene re-selected anew")
-head(sort(table(all.best.xval.genes), decreasing = TRUE), 8)  # of 500 folds
-head(sort(table(all.best.boot.genes), decreasing = TRUE), 8)  # of 10,000
-c(distinct.CV = length(unique(all.best.xval.genes)),
-  distinct.boot = length(unique(all.best.boot.genes)))
+rbind(
+    "CV fixed gene (Q1b)" = c(mean = mean(mse.xval), sd = sd(mse.xval)),
+    "boot100 fixed gene" = c(mean = mean(mse.boot$n100), sd = sd(mse.boot$n100)),
+    "CV gene anew" = c(mean = mean(mse.xval.anew), sd = sd(mse.xval.anew)),
+    "boot100 gene anew" = c(mean = mean(mse.boot.anew), sd = sd(mse.boot.anew))
+)
+boxplot(
+    list(
+        "CV\nfixed gene" = mse.xval, "boot\nfixed gene" = mse.boot$n100,
+        "CV\ngene anew" = mse.xval.anew, "boot\ngene anew" = mse.boot.anew
+    ),
+    ylab = "per-run MSE (days^2)",
+    main = "Q2a: fixed pre-selected gene vs gene re-selected anew"
+)
+head(sort(table(all.best.xval.genes), decreasing = TRUE), 8) # of 500 folds
+head(sort(table(all.best.boot.genes), decreasing = TRUE), 8) # of 10,000
+c(
+    distinct.CV = length(unique(all.best.xval.genes)),
+    distinct.boot = length(unique(all.best.boot.genes))
+)
 ```
 
 Honest re-selection raises CV MSE 204.5 → 265.8 (+30%) and bootstrap
@@ -277,45 +275,53 @@ Same structure, model D2R ~ G_a + G_b with the top-2 genes re-selected
 each time (Notes' G1+G3 pair is 34852_g_at + 1213_at, ranks 1 and 3).
 
 ```{r q2b}
-set.seed(4)
-all.best.xval.genes2 <- character(); mse.xval.anew2 <- numeric(n.sim)
-all.best.boot.genes2 <- character(); mse.boot.anew2 <- numeric(n.sim)
+all.best.xval.genes2 <- character()
+mse.xval.anew2 <- numeric(n.sim)
+all.best.boot.genes2 <- character()
+mse.boot.anew2 <- numeric(n.sim)
 for (i.sim in 1:n.sim) {
-  xval.grps <- sample(1:n.obs %% n.xval + 1)
-  s2.xval <- numeric()
-  for (i.xval in 1:n.xval) {
-    train.idx <- which(xval.grps != i.xval); test.idx <- which(xval.grps == i.xval)
-    best2 <- best.genes(X.all, X2.all, d2r.tmp, train.idx, k = 2)
-    all.best.xval.genes2 <- c(all.best.xval.genes2, best2)
-    tmp.df <- data.frame(D2R = d2r.tmp, X.all[, best2], check.names = FALSE)
-    lm.xval <- lm(D2R ~ ., tmp.df[train.idx, ])
-    test.pred <- predict(lm.xval, tmp.df[test.idx, ])
-    s2.xval <- c(s2.xval, (test.pred - tmp.df$D2R[test.idx])^2)
-  }
-  mse.xval.anew2[i.sim] <- mean(s2.xval)
-  s2.boot <- numeric()
-  for (i.boot in 1:100) {
-    train.idx <- sample(n.obs, replace = TRUE)
-    test.idx  <- (1:n.obs)[!(1:n.obs) %in% train.idx]
-    best2 <- best.genes(X.all, X2.all, d2r.tmp, train.idx, k = 2)
-    all.best.boot.genes2 <- c(all.best.boot.genes2, best2)
-    tmp.df <- data.frame(D2R = d2r.tmp, X.all[, best2], check.names = FALSE)
-    lm.boot <- lm(D2R ~ ., tmp.df[train.idx, ])
-    test.pred <- predict(lm.boot, tmp.df[test.idx, ])
-    s2.boot <- c(s2.boot, (test.pred - tmp.df$D2R[test.idx])^2)
-  }
-  mse.boot.anew2[i.sim] <- mean(s2.boot)
+    xval.grps <- sample(1:n.obs %% n.xval + 1)
+    s2.xval <- numeric()
+    for (i.xval in 1:n.xval) {
+        train.idx <- which(xval.grps != i.xval)
+        test.idx <- which(xval.grps == i.xval)
+        best2 <- best.genes(X.all, X2.all, d2r.tmp, train.idx, k = 2)
+        all.best.xval.genes2 <- c(all.best.xval.genes2, best2)
+        tmp.df <- data.frame(D2R = d2r.tmp, X.all[, best2], check.names = FALSE)
+        lm.xval <- lm(D2R ~ ., tmp.df[train.idx, ])
+        test.pred <- predict(lm.xval, tmp.df[test.idx, ])
+        s2.xval <- c(s2.xval, (test.pred - tmp.df$D2R[test.idx])^2)
+    }
+    mse.xval.anew2[i.sim] <- mean(s2.xval)
+    s2.boot <- numeric()
+    for (i.boot in 1:100) {
+        train.idx <- sample(n.obs, replace = TRUE)
+        test.idx <- (1:n.obs)[!(1:n.obs) %in% train.idx]
+        best2 <- best.genes(X.all, X2.all, d2r.tmp, train.idx, k = 2)
+        all.best.boot.genes2 <- c(all.best.boot.genes2, best2)
+        tmp.df <- data.frame(D2R = d2r.tmp, X.all[, best2], check.names = FALSE)
+        lm.boot <- lm(D2R ~ ., tmp.df[train.idx, ])
+        test.pred <- predict(lm.boot, tmp.df[test.idx, ])
+        s2.boot <- c(s2.boot, (test.pred - tmp.df$D2R[test.idx])^2)
+    }
+    mse.boot.anew2[i.sim] <- mean(s2.boot)
 }
-rbind("CV 1 gene anew"    = c(mean = mean(mse.xval.anew),  sd = sd(mse.xval.anew)),
-      "boot 1 gene anew"  = c(mean = mean(mse.boot.anew),  sd = sd(mse.boot.anew)),
-      "CV 2 genes anew"   = c(mean = mean(mse.xval.anew2), sd = sd(mse.xval.anew2)),
-      "boot 2 genes anew" = c(mean = mean(mse.boot.anew2), sd = sd(mse.boot.anew2)))
-boxplot(list("CV\n1 gene" = mse.xval.anew, "boot\n1 gene" = mse.boot.anew,
-             "CV\n2 genes" = mse.xval.anew2, "boot\n2 genes" = mse.boot.anew2),
-        ylab = "per-run MSE (days^2)",
-        main = "Q2b: one-gene vs two-gene model, genes selected anew")
-head(sort(table(all.best.xval.genes2), decreasing = TRUE), 8)  # of 1,000
-head(sort(table(all.best.boot.genes2), decreasing = TRUE), 8)  # of 20,000
+rbind(
+    "CV 1 gene anew" = c(mean = mean(mse.xval.anew), sd = sd(mse.xval.anew)),
+    "boot 1 gene anew" = c(mean = mean(mse.boot.anew), sd = sd(mse.boot.anew)),
+    "CV 2 genes anew" = c(mean = mean(mse.xval.anew2), sd = sd(mse.xval.anew2)),
+    "boot 2 genes anew" = c(mean = mean(mse.boot.anew2), sd = sd(mse.boot.anew2))
+)
+boxplot(
+    list(
+        "CV\n1 gene" = mse.xval.anew, "boot\n1 gene" = mse.boot.anew,
+        "CV\n2 genes" = mse.xval.anew2, "boot\n2 genes" = mse.boot.anew2
+    ),
+    ylab = "per-run MSE (days^2)",
+    main = "Q2b: one-gene vs two-gene model, genes selected anew"
+)
+head(sort(table(all.best.xval.genes2), decreasing = TRUE), 8) # of 1,000
+head(sort(table(all.best.boot.genes2), decreasing = TRUE), 8) # of 20,000
 ```
 
 Two genes help modestly (CV 258.5 vs 265.8; boot 296.4 vs 300.5) but stay
@@ -327,36 +333,47 @@ overlaps the first (see Q3b), and gene choice remains unstable.
 ## 3a. Ridge / Lasso / elastic net on top-50 genes
 
 ```{r q3a}
-r.all <- as.numeric(cor(X.all, d2r.tmp)); names(r.all) <- colnames(X.all)
-top50 <- names(sort(abs(r.all), decreasing = TRUE))[1:50]  # |r| 0.49..0.38
+r.all <- as.numeric(cor(X.all, d2r.tmp))
+names(r.all) <- colnames(X.all)
+top50 <- names(sort(abs(r.all), decreasing = TRUE))[1:50] # |r| 0.49..0.38
 X50 <- X.all[, top50]
-set.seed(42)  # 80/20 split as in Notes Part 4
+set.seed(42) # 80/20 split as in Notes Part 4
 train.idx <- sample(nrow(X50), floor(0.8 * nrow(X50)))
-X.train <- X50[train.idx, ];  y.train <- d2r.tmp[train.idx]
-X.test  <- X50[-train.idx, ]; y.test  <- d2r.tmp[-train.idx]
-results <- data.frame(method = c("Ridge (a=0)", "Elastic Net (a=0.5)", "Lasso (a=1)"),
-                      lambda.min = NA, n.nonzero = NA, r.test = NA, mse.test = NA)
+X.train <- X50[train.idx, ]
+y.train <- d2r.tmp[train.idx]
+X.test <- X50[-train.idx, ]
+y.test <- d2r.tmp[-train.idx]
+results <- data.frame(
+    method = c("Ridge (a=0)", "Elastic Net (a=0.5)", "Lasso (a=1)"),
+    lambda.min = NA, n.nonzero = NA, r.test = NA, mse.test = NA
+)
 for (i in 1:3) {
-  alpha.val <- c(0, 0.5, 1)[i]
-  cv.fit <- cv.glmnet(X.train, y.train, alpha = alpha.val, nfolds = 5)
-  pred <- predict(cv.fit, newx = X.test, s = "lambda.min")
-  results$lambda.min[i] <- cv.fit$lambda.min
-  results$n.nonzero[i]  <- sum(coef(cv.fit, s = "lambda.min") != 0) - 1
-  results$r.test[i]     <- cor(y.test, pred)
-  results$mse.test[i]   <- mean((y.test - pred)^2)
-  if (alpha.val == 1) cv.lasso <- cv.fit
+    alpha.val <- c(0, 0.5, 1)[i]
+    cv.fit <- cv.glmnet(X.train, y.train, alpha = alpha.val, nfolds = 5)
+    pred <- predict(cv.fit, newx = X.test, s = "lambda.min")
+    results$lambda.min[i] <- cv.fit$lambda.min
+    results$n.nonzero[i] <- sum(coef(cv.fit, s = "lambda.min") != 0) - 1
+    results$r.test[i] <- cor(y.test, pred)
+    results$mse.test[i] <- mean((y.test - pred)^2)
+    if (alpha.val == 1) cv.lasso <- cv.fit
 }
-results[, -1] <- round(results[, -1], 3); results
-cf <- coef(cv.lasso, s = "lambda.min"); nz <- which(cf != 0)[-1]
+results[, -1] <- round(results[, -1], 3)
+results
+cf <- coef(cv.lasso, s = "lambda.min")
+nz <- which(cf != 0)[-1]
 data.frame(gene = rownames(cf)[nz], coefficient = round(as.numeric(cf[nz]), 2))
 # two-gene OLS (Q2b) on the same split, for comparison:
-for (gs in list("34852_g_at", c("34852_g_at", "35296_at"),
-                c("34852_g_at", "1213_at"))) {
-  df.tr <- data.frame(y = y.train, X.all[train.idx, gs, drop = FALSE], check.names = FALSE)
-  df.te <- data.frame(y = y.test,  X.all[-train.idx, gs, drop = FALSE], check.names = FALSE)
-  pred <- predict(lm(y ~ ., df.tr), df.te)
-  cat(paste(gs, collapse = " + "), ": test r =", round(cor(y.test, pred), 3),
-      ", test MSE =", round(mean((y.test - pred)^2), 1), "\n")
+for (gs in list(
+    "34852_g_at", c("34852_g_at", "35296_at"),
+    c("34852_g_at", "1213_at")
+)) {
+    df.tr <- data.frame(y = y.train, X.all[train.idx, gs, drop = FALSE], check.names = FALSE)
+    df.te <- data.frame(y = y.test, X.all[-train.idx, gs, drop = FALSE], check.names = FALSE)
+    pred <- predict(lm(y ~ ., df.tr), df.te)
+    cat(
+        paste(gs, collapse = " + "), ": test r =", round(cor(y.test, pred), 3),
+        ", test MSE =", round(mean((y.test - pred)^2), 1), "\n"
+    )
 }
 ```
 
@@ -383,32 +400,40 @@ Genes 34852_g_at + 1213_at; simulated age added to both genes and D2R
 
 ```{r q3b}
 valid <- !is.na(as.character(pData(ALL)$date.cr)) &
-         as.character(pData(ALL)$date.cr) != "" &
-         !is.na(as.character(pData(ALL)$diagnosis)) &
-         as.character(pData(ALL)$diagnosis) != ""
-g1 <- exprs(ALL)["34852_g_at", valid]; g2 <- exprs(ALL)["1213_at", valid]
+    as.character(pData(ALL)$date.cr) != "" &
+    !is.na(as.character(pData(ALL)$diagnosis)) &
+    as.character(pData(ALL)$diagnosis) != ""
+g1 <- exprs(ALL)["34852_g_at", valid]
+g2 <- exprs(ALL)["1213_at", valid]
 d2r.v <- x.d2r[valid]
-cor(g1[!is.na(d2r.v)], g2[!is.na(d2r.v)])  # original gene-gene cor = 0.289
+cor(g1[!is.na(d2r.v)], g2[!is.na(d2r.v)]) # original gene-gene cor = 0.289
 set.seed(42)
-age.sim  <- rnorm(sum(valid), mean = 40, sd = 12)
-g1.conf  <- g1 + 0.15 * age.sim
-g2.conf  <- g2 + 0.12 * age.sim
+age.sim <- rnorm(sum(valid), mean = 40, sd = 12)
+g1.conf <- g1 + 0.15 * age.sim
+g2.conf <- g2 + 0.12 * age.sim
 d2r.conf <- d2r.v + 0.8 * age.sim
 complete <- !is.na(d2r.conf)
-df.pc <- data.frame(g1 = g1.conf[complete], g2 = g2.conf[complete],
-                    age = age.sim[complete], d2r = d2r.conf[complete])
-cor.test(df.pc$g1, df.pc$g2)                               # raw
-pcor.test(df.pc$g1, df.pc$g2, df.pc$age, method = "pearson")  # partial
+df.pc <- data.frame(
+    g1 = g1.conf[complete], g2 = g2.conf[complete],
+    age = age.sim[complete], d2r = d2r.conf[complete]
+)
+cor.test(df.pc$g1, df.pc$g2) # raw
+pcor.test(df.pc$g1, df.pc$g2, df.pc$age, method = "pearson") # partial
 par(mfrow = c(1, 2))
-plot(df.pc$g1, df.pc$g2, pch = 16, col = "steelblue",
-     xlab = "34852_g_at (age-inflated)", ylab = "1213_at (age-inflated)",
-     main = paste0("Raw: r = ", round(cor(df.pc$g1, df.pc$g2), 3)))
+plot(df.pc$g1, df.pc$g2,
+    pch = 16, col = "steelblue",
+    xlab = "34852_g_at (age-inflated)", ylab = "1213_at (age-inflated)",
+    main = paste0("Raw: r = ", round(cor(df.pc$g1, df.pc$g2), 3))
+)
 abline(lm(g2 ~ g1, df.pc), col = "red", lwd = 2)
-resid.g1 <- residuals(lm(g1 ~ age, df.pc)); resid.g2 <- residuals(lm(g2 ~ age, df.pc))
-plot(resid.g1, resid.g2, pch = 16, col = "tomato",
-     xlab = "34852_g_at residuals (age removed)",
-     ylab = "1213_at residuals (age removed)",
-     main = paste0("Partial: r = ", round(cor(resid.g1, resid.g2), 3)))
+resid.g1 <- residuals(lm(g1 ~ age, df.pc))
+resid.g2 <- residuals(lm(g2 ~ age, df.pc))
+plot(resid.g1, resid.g2,
+    pch = 16, col = "tomato",
+    xlab = "34852_g_at residuals (age removed)",
+    ylab = "1213_at residuals (age removed)",
+    main = paste0("Partial: r = ", round(cor(resid.g1, resid.g2), 3))
+)
 abline(lm(resid.g2 ~ resid.g1), col = "darkred", lwd = 2)
 par(mfrow = c(1, 1))
 ```
@@ -419,61 +444,152 @@ Partial r controlling age = 0.273 (p = 0.0074), recovering the original
 0.289: the direct gene–gene association is modest, which is also why the
 second gene added little in Q2b.
 
-# Question 4 — GEO dataset GSE7390
+<!-- # Question 4 — GEO dataset GSE7390 -->
 
-Breast cancer (GPL96), 198 tumours × 22,283 probesets. Continuous
-annotation: **age** (24–60, complete). Binary grouping: **ER status**
-(134 ER+ / 64 ER−, both ≥ 25). Age/ER are in each sample's GEO
-description field.
+<!-- Breast cancer (GPL96), 198 tumours × 22,283 probesets. Continuous -->
+<!-- annotation: **age** (24–60, complete). Binary grouping: **ER status** -->
+<!-- (134 ER+ / 64 ER−, both ≥ 25). Age/ER are in each sample's GEO -->
+<!-- description field. -->
 
-## 4a. Cross-validation partitioning and issues
+<!-- ## 4a. Cross-validation partitioning and issues -->
 
-K-fold CV partitions data into K disjoint folds; each fold is the test
-set once while the other K−1 train the model, and test errors are pooled.
-It estimates how the modelling *procedure* performs on unseen data.
-Issues: **(i) Leakage** — any choice learned from all data (gene
-selection, screening, tuning) must be re-derived inside each training
-fold, else MSE is optimistic (Q2: 204 leaky vs 266 honest). **(ii) Fold
-composition** — random folds can concentrate a subgroup/batch in one
-fold; stratify on outcome/class, and split correlated samples (same
-patient, replicates) at the independent-unit level. **(iii) Training-size
-bias** — CV trains on (K−1)/K of the data, slightly pessimistic for the
-final model. **(iv) Estimate variability** — one partition is one draw
-(Q1b rerun SD 5.7); repeat CV and report the distribution. **(v)
-Outliers** inflate MSE as test points and distort fits as training points
-(Q1c). **(vi) Benchmark** — compare MSE with predicting the mean
-(MSE = outcome variance). **(vii) Preprocessing** (normalization,
-screening) fitted on all samples leaks; strictly it belongs inside folds
-(checked for normalization in 4c).
+<!-- K-fold CV partitions data into K disjoint folds; each fold is the test -->
+<!-- set once while the other K−1 train the model, and test errors are pooled. -->
+<!-- It estimates how the modelling *procedure* performs on unseen data. -->
+<!-- Issues: **(i) Leakage** — any choice learned from all data (gene -->
+<!-- selection, screening, tuning) must be re-derived inside each training -->
+<!-- fold, else MSE is optimistic (Q2: 204 leaky vs 266 honest). **(ii) Fold -->
+<!-- composition** — random folds can concentrate a subgroup/batch in one -->
+<!-- fold; stratify on outcome/class, and split correlated samples (same -->
+<!-- patient, replicates) at the independent-unit level. **(iii) Training-size -->
+<!-- bias** — CV trains on (K−1)/K of the data, slightly pessimistic for the -->
+<!-- final model. **(iv) Estimate variability** — one partition is one draw -->
+<!-- (Q1b rerun SD 5.7); repeat CV and report the distribution. **(v) -->
+<!-- Outliers** inflate MSE as test points and distort fits as training points -->
+<!-- (Q1c). **(vi) Benchmark** — compare MSE with predicting the mean -->
+<!-- (MSE = outcome variance). **(vii) Preprocessing** (normalization, -->
+<!-- screening) fitted on all samples leaks; strictly it belongs inside folds -->
+<!-- (checked for normalization in 4c). -->
+
+<!-- ## 4b. Best gene for age, 50 simulations -->
+
+<!-- ```{r q4-download} -->
+<!-- library(GEOquery) -->
+<!-- gse <- getGEO("GSE7390", GSEMatrix = TRUE)[[1]] -->
+<!-- expr.raw <- exprs(gse) -->
+<!-- desc <- pData(gse)$description -->
+<!-- grab <- function(key) sub(paste0(key, ": "), "", -->
+<!--                           regmatches(desc, regexpr(paste0(key, ": [^;]+"), desc))) -->
+<!-- age <- as.numeric(grab("age")); er <- as.numeric(grab("er")) -->
+
+
+<!-- library(GEOquery) -->
+<!-- library(data.table) -->
+
+
+<!-- ## -->
+<!-- gse <- getGEO("GSE7390")[[1]] -->
+<!-- metadata <- pData(gse) -->
+<!-- expr <- exprs(gse) -->
+
+<!-- dim(expr) -->
+<!-- length(metadata$`age:ch1`) -->
+
+<!-- ``` -->
+
+<!-- ```{r q4-prep} -->
+<!-- dim(expr.raw); range(age); table(er) -->
+<!-- boxplot(expr.raw[, 1:40], outline = FALSE, las = 2, cex.axis = 0.6, -->
+<!--         main = "GSE7390 raw per-sample distributions (first 40)", -->
+<!--         ylab = "expression (log2 scale)") -->
+<!-- range(apply(expr.raw, 2, median)); range(apply(expr.raw, 2, IQR)) -->
+<!-- ``` -->
+
+<!-- Per-sample medians span 7.30–8.02: **not normalized across samples**, so -->
+<!-- quantile normalization is applied before analysis (effect checked in 4c). -->
+
+<!-- ```{r q4b} -->
+<!-- expr.qn <- normalizeBetweenArrays(expr.raw, method = "quantile") -->
+<!-- range(apply(expr.qn, 2, median)); var(age)  # null-model MSE benchmark -->
+<!-- X.qn <- t(expr.qn); X2.qn <- X.qn^2 -->
+<!-- best.genes(X.qn, X2.qn, age, seq_along(age), k = 5)  # full-data top 5 -->
+<!-- set.seed(5) -->
+<!-- all.best.xval.genes <- character(); mse.xval.q4b <- numeric(50) -->
+<!-- all.best.boot.genes <- character(); mse.boot.q4b <- numeric(50) -->
+<!-- n.obs <- length(age) -->
+<!-- for (i.sim in 1:50) {              # 50 simulations -->
+<!--   xval.grps <- sample(1:n.obs %% n.xval + 1) -->
+<!--   s2.xval <- numeric() -->
+<!--   for (i.xval in 1:n.xval) {       # 5-fold CV, best gene anew per fold -->
+<!--     train.idx <- which(xval.grps != i.xval); test.idx <- which(xval.grps == i.xval) -->
+<!--     best.gene <- best.genes(X.qn, X2.qn, age, train.idx, k = 1) -->
+<!--     all.best.xval.genes <- c(all.best.xval.genes, best.gene) -->
+<!--     tmp.df <- data.frame(G = X.qn[, best.gene], AGE = age) -->
+<!--     lm.xval <- lm(AGE ~ G, tmp.df[train.idx, ]) -->
+<!--     test.pred <- predict(lm.xval, tmp.df[test.idx, ]) -->
+<!--     s2.xval <- c(s2.xval, (test.pred - tmp.df$AGE[test.idx])^2) -->
+<!--   } -->
+<!--   mse.xval.q4b[i.sim] <- mean(s2.xval) -->
+<!--   s2.boot <- numeric() -->
+<!--   for (i.boot in 1:50) {           # bootstrap n = 50, best gene anew -->
+<!--     train.idx <- sample(n.obs, replace = TRUE) -->
+<!--     test.idx  <- (1:n.obs)[!(1:n.obs) %in% train.idx] -->
+<!--     best.gene <- best.genes(X.qn, X2.qn, age, train.idx, k = 1) -->
+<!--     all.best.boot.genes <- c(all.best.boot.genes, best.gene) -->
+<!--     tmp.df <- data.frame(G = X.qn[, best.gene], AGE = age) -->
+<!--     lm.boot <- lm(AGE ~ G, tmp.df[train.idx, ]) -->
+<!--     test.pred <- predict(lm.boot, tmp.df[test.idx, ]) -->
+<!--     s2.boot <- c(s2.boot, (test.pred - tmp.df$AGE[test.idx])^2) -->
+<!--   } -->
+<!--   mse.boot.q4b[i.sim] <- mean(s2.boot) -->
+<!-- } -->
+<!-- rbind("CV (50 reps)"   = c(mean = mean(mse.xval.q4b), sd = sd(mse.xval.q4b)), -->
+<!--       "boot (50 reps)" = c(mean = mean(mse.boot.q4b), sd = sd(mse.boot.q4b))) -->
+<!-- head(sort(table(all.best.xval.genes), decreasing = TRUE), 5)  # top 5, of 250 -->
+<!-- head(sort(table(all.best.boot.genes), decreasing = TRUE), 5)  # of 2,500 -->
+<!-- ``` -->
+
+<!-- Unlike Q2, one gene dominates: **220147_s_at** (|r| = 0.39 with age) wins -->
+<!-- 218/250 CV folds and 759/2,500 bootstrap resamples; top-5 completed by -->
+<!-- 205896_at, 216733_s_at, 203619_s_at, 204067_at. Honest CV MSE 47.7 beats -->
+<!-- the null var(age) = 52.2 (~9% of variance); bootstrap MSE 55.5 does not -->
+<!-- (noisier selection: 393 distinct winners). -->
+
 
 ## 4b. Best gene for age, 50 simulations
 
 ```{r q4-download}
 library(GEOquery)
-gse <- getGEO("GSE7390", GSEMatrix = TRUE)[[1]]
-expr.raw <- exprs(gse)
-desc <- pData(gse)$description
-grab <- function(key) sub(paste0(key, ": "), "",
-                          regmatches(desc, regexpr(paste0(key, ": [^;]+"), desc)))
-age <- as.numeric(grab("age")); er <- as.numeric(grab("er"))
+gse <- getGEO("GSE7390")[[1]]
+metadata <- pData(gse)
+expr <- exprs(gse)
+age <- as.numeric(metadata$`age:ch1`)
+er  <- as.numeric(metadata$`er:ch1`)
+stopifnot(length(age) == ncol(expr), length(er) == ncol(expr),
+          !anyNA(age), !anyNA(er))
 ```
 
 ```{r q4-prep}
-dim(expr.raw); range(age); table(er)
-boxplot(expr.raw[, 1:40], outline = FALSE, las = 2, cex.axis = 0.6,
+dim(expr); range(age); table(er)
+boxplot(expr[, 1:40], outline = FALSE, las = 2, cex.axis = 0.6,
         main = "GSE7390 raw per-sample distributions (first 40)",
         ylab = "expression (log2 scale)")
-range(apply(expr.raw, 2, median)); range(apply(expr.raw, 2, IQR))
+range(apply(expr, 2, median)); range(apply(expr, 2, IQR))
 ```
 
 Per-sample medians span 7.30–8.02: **not normalized across samples**, so
 quantile normalization is applied before analysis (effect checked in 4c).
 
 ```{r q4b}
-expr.qn <- normalizeBetweenArrays(expr.raw, method = "quantile")
+expr.qn <- normalizeBetweenArrays(expr, method = "quantile")
 range(apply(expr.qn, 2, median)); var(age)  # null-model MSE benchmark
 X.qn <- t(expr.qn); X2.qn <- X.qn^2
-best.genes(X.qn, X2.qn, age, seq_along(age), k = 5)  # full-data top 5
+cnt <- tabulate(seq_along(age), nbins = nrow(X.qn))
+sx <- as.numeric(crossprod(cnt, X.qn)); sxy <- as.numeric(crossprod(cnt * age, X.qn))
+sxx <- as.numeric(crossprod(cnt, X2.qn))
+sy <- sum(cnt * age); syy <- sum(cnt * age^2); n.tr <- length(seq_along(age))
+r.gene <- (sxy - sx * sy / n.tr) / sqrt((sxx - sx^2 / n.tr) * (syy - sy^2 / n.tr))
+colnames(X.qn)[order(abs(r.gene), decreasing = TRUE)[1:5]]  # full-data top 5
 set.seed(5)
 all.best.xval.genes <- character(); mse.xval.q4b <- numeric(50)
 all.best.boot.genes <- character(); mse.boot.q4b <- numeric(50)
@@ -483,7 +599,12 @@ for (i.sim in 1:50) {              # 50 simulations
   s2.xval <- numeric()
   for (i.xval in 1:n.xval) {       # 5-fold CV, best gene anew per fold
     train.idx <- which(xval.grps != i.xval); test.idx <- which(xval.grps == i.xval)
-    best.gene <- best.genes(X.qn, X2.qn, age, train.idx, k = 1)
+    cnt <- tabulate(train.idx, nbins = nrow(X.qn))
+    sx <- as.numeric(crossprod(cnt, X.qn)); sxy <- as.numeric(crossprod(cnt * age, X.qn))
+    sxx <- as.numeric(crossprod(cnt, X2.qn))
+    sy <- sum(cnt * age); syy <- sum(cnt * age^2); n.tr <- length(train.idx)
+    r.gene <- (sxy - sx * sy / n.tr) / sqrt((sxx - sx^2 / n.tr) * (syy - sy^2 / n.tr))
+    best.gene <- colnames(X.qn)[which.max(abs(r.gene))]  # select best gene
     all.best.xval.genes <- c(all.best.xval.genes, best.gene)
     tmp.df <- data.frame(G = X.qn[, best.gene], AGE = age)
     lm.xval <- lm(AGE ~ G, tmp.df[train.idx, ])
@@ -495,7 +616,12 @@ for (i.sim in 1:50) {              # 50 simulations
   for (i.boot in 1:50) {           # bootstrap n = 50, best gene anew
     train.idx <- sample(n.obs, replace = TRUE)
     test.idx  <- (1:n.obs)[!(1:n.obs) %in% train.idx]
-    best.gene <- best.genes(X.qn, X2.qn, age, train.idx, k = 1)
+    cnt <- tabulate(train.idx, nbins = nrow(X.qn))
+    sx <- as.numeric(crossprod(cnt, X.qn)); sxy <- as.numeric(crossprod(cnt * age, X.qn))
+    sxx <- as.numeric(crossprod(cnt, X2.qn))
+    sy <- sum(cnt * age); syy <- sum(cnt * age^2); n.tr <- length(train.idx)
+    r.gene <- (sxy - sx * sy / n.tr) / sqrt((sxx - sx^2 / n.tr) * (syy - sy^2 / n.tr))
+    best.gene <- colnames(X.qn)[which.max(abs(r.gene))]  # select best gene
     all.best.boot.genes <- c(all.best.boot.genes, best.gene)
     tmp.df <- data.frame(G = X.qn[, best.gene], AGE = age)
     lm.boot <- lm(AGE ~ G, tmp.df[train.idx, ])
@@ -527,7 +653,12 @@ for (i.sim in 1:250) {             # same procedure, 250 simulations
   s2.xval <- numeric()
   for (i.xval in 1:n.xval) {
     train.idx <- which(xval.grps != i.xval); test.idx <- which(xval.grps == i.xval)
-    best.gene <- best.genes(X.qn, X2.qn, age, train.idx, k = 1)
+    cnt <- tabulate(train.idx, nbins = nrow(X.qn))
+    sx <- as.numeric(crossprod(cnt, X.qn)); sxy <- as.numeric(crossprod(cnt * age, X.qn))
+    sxx <- as.numeric(crossprod(cnt, X2.qn))
+    sy <- sum(cnt * age); syy <- sum(cnt * age^2); n.tr <- length(train.idx)
+    r.gene <- (sxy - sx * sy / n.tr) / sqrt((sxx - sx^2 / n.tr) * (syy - sy^2 / n.tr))
+    best.gene <- colnames(X.qn)[which.max(abs(r.gene))]  # select best gene
     all.best.xval.genes.250 <- c(all.best.xval.genes.250, best.gene)
     tmp.df <- data.frame(G = X.qn[, best.gene], AGE = age)
     lm.xval <- lm(AGE ~ G, tmp.df[train.idx, ])
@@ -539,7 +670,12 @@ for (i.sim in 1:250) {             # same procedure, 250 simulations
   for (i.boot in 1:50) {
     train.idx <- sample(n.obs, replace = TRUE)
     test.idx  <- (1:n.obs)[!(1:n.obs) %in% train.idx]
-    best.gene <- best.genes(X.qn, X2.qn, age, train.idx, k = 1)
+    cnt <- tabulate(train.idx, nbins = nrow(X.qn))
+    sx <- as.numeric(crossprod(cnt, X.qn)); sxy <- as.numeric(crossprod(cnt * age, X.qn))
+    sxx <- as.numeric(crossprod(cnt, X2.qn))
+    sy <- sum(cnt * age); syy <- sum(cnt * age^2); n.tr <- length(train.idx)
+    r.gene <- (sxy - sx * sy / n.tr) / sqrt((sxx - sx^2 / n.tr) * (syy - sy^2 / n.tr))
+    best.gene <- colnames(X.qn)[which.max(abs(r.gene))]  # select best gene
     all.best.boot.genes.250 <- c(all.best.boot.genes.250, best.gene)
     tmp.df <- data.frame(G = X.qn[, best.gene], AGE = age)
     lm.boot <- lm(AGE ~ G, tmp.df[train.idx, ])
@@ -564,14 +700,19 @@ c(distinct.CV.50 = length(unique(all.best.xval.genes)),
   distinct.boot.50 = length(unique(all.best.boot.genes)),
   distinct.boot.250 = length(unique(all.best.boot.genes.250)))
 # same 250-rep CV on the raw (unnormalized) matrix:
-X.raw <- t(expr.raw); X2.raw <- X.raw^2
+X.raw <- t(expr); X2.raw <- X.raw^2
 set.seed(6); mse.raw.cv <- numeric(250); genes.raw.cv <- character()
 for (i.sim in 1:250) {
   xval.grps <- sample(1:n.obs %% n.xval + 1)
   s2.xval <- numeric()
   for (i.xval in 1:n.xval) {
     train.idx <- which(xval.grps != i.xval); test.idx <- which(xval.grps == i.xval)
-    best.gene <- best.genes(X.raw, X2.raw, age, train.idx, k = 1)
+    cnt <- tabulate(train.idx, nbins = nrow(X.raw))
+    sx <- as.numeric(crossprod(cnt, X.raw)); sxy <- as.numeric(crossprod(cnt * age, X.raw))
+    sxx <- as.numeric(crossprod(cnt, X2.raw))
+    sy <- sum(cnt * age); syy <- sum(cnt * age^2); n.tr <- length(train.idx)
+    r.gene <- (sxy - sx * sy / n.tr) / sqrt((sxx - sx^2 / n.tr) * (syy - sy^2 / n.tr))
+    best.gene <- colnames(X.raw)[which.max(abs(r.gene))]  # select best gene
     genes.raw.cv <- c(genes.raw.cv, best.gene)
     tmp.df <- data.frame(G = X.raw[, best.gene], AGE = age)
     lm.xval <- lm(AGE ~ G, tmp.df[train.idx, ])
@@ -639,4 +780,6 @@ genes is in Q4b's top-5 age genes: the weak diffuse age signal and the
 strong coordinated ER programme are different transcriptional axes, so
 features predicting the continuous outcome do not discriminate the binary
 grouping.
+
+
 
