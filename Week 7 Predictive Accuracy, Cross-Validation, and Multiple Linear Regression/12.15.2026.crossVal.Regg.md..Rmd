@@ -57,6 +57,8 @@ d2r.34852 <- data.frame(G = exprs(ALL)["34852_g_at", ], D2R = x.d2r)
 d2r.34852 <- d2r.34852[!is.na(d2r.34852$D2R), ] # 96 complete cases
 lm.34852 <- lm(D2R ~ G, d2r.34852)
 anova(lm.34852)
+
+# manual comp.
 pred <- predict(lm.34852)
 ybar <- mean(d2r.34852$D2R)
 ss.model <- sum((pred - ybar)^2) # explained by fit
@@ -71,14 +73,14 @@ summary(lm.34852)$r.squared
 
 Manual values matches anova greatly.  SS(model) = 6,000.1, SS(resid) =
 18,493.6, MS(resid) = 196.7 (= σ², the in-sample error benchmark for
-1b/1c). Slope −21.9 days/unit, r = −0.49, R² = 24.5%, p = 3.0×10⁻⁷.
+1b/1c). Slope −21.9 days/unit, r = −0.49, R² = 24.5%, p = 2.959e-07.
  D2R min = 4 days vs second-smallest 34 suggesting potential outlier impact on the model in 1c.
 
 ## 1b. Stability: 5-fold CV vs bootstrap (n = 10, 100, 1000)
 
 ```{r q1b}
 n.sim <- 100 # number of times we rerun the whole procedure (crossval or boot)
-n.xval <- 5 # number of crossvalidations (we want 5x crossval)
+n.xval <- 5 # number of crossvalidations (5x crossval)
 mse.xval <- numeric(n.sim) # numeric vector to save MSEs for crossval
 # list to save MSEs for 3 boots (10, 100, 1000) we are going to test:
 mse.boot <- list(
@@ -147,7 +149,7 @@ d2r.34852[i.min, ] # G = 5.01, D2R = 4
 coef(lm(D2R ~ G, d2r.34852))["G"]
 coef(lm(D2R ~ G, d2r.34852[-i.min, ]))["G"]
 d2r.wo <- d2r.34852[-i.min, ] # remove smallest-D2R record
-set.seed(2)
+
 mse.xval.wo.out <- numeric(n.sim)
 for (i.sim in 1:n.sim) { # rerun 5-fold CV multiple times
     xval.grps <- sample(1:dim(d2r.wo)[1] %% n.xval + 1)
@@ -171,16 +173,14 @@ boxplot(list("with outlier" = mse.xval, "without outlier" = mse.xval.wo.out),
 )
 ```
 
-One patient of 96 inflates CV MSE 184.9 → 204.5 (+10%) and steepens the
+One patient( the outlier at 82nd position) of 96 inflates CV MSE 184.9 → 204.5 (+10%) and steepens the
 slope from  −18.4 to −21.9 (high leverage: near-maximal G, extreme D2R). Due to this,Keeping 
-or removing the patient is a data-quality call; but its impact has to be cosidered.
+or removing the patient is a data-quality call; but its impact has to be considered.
 
 # Question 2
 
-Gene re-selected anew inside every training fold/resample (Notes Part 3),
-whole procedure repeated `n.sim = 100` times, tracking MSE and chosen
-genes. Setup follows the suggested structure; the `lmFit` route on the
-full data confirms the fast ranking's top-5.
+Using cross-validation and bootstrap in order to assess stability and predictive accuracy of the model built by choosing the gene with 
+the most significant association with days-to-remission anew for each round of cross-validation and bootstrap
 
 ```{r q2-setup}
 exprs.tmp <- exprs(ALL)[, !is.na(x.d2r)] # all genes, patients with known D2R
@@ -244,7 +244,7 @@ boxplot(
         "CV\ngene anew" = mse.xval.anew, "boot\ngene anew" = mse.boot.anew
     ),
     ylab = "per-run MSE (days^2)",
-    main = "Q2a: fixed pre-selected gene vs gene re-selected anew"
+    main = "fixed pre-selected gene vs gene re-selected anew"
 )
 head(sort(table(all.best.xval.genes), decreasing = TRUE), 8) # of 500 folds
 head(sort(table(all.best.boot.genes), decreasing = TRUE), 8) # of 10,000
@@ -254,13 +254,14 @@ c(
 )
 ```
 
+
 Honest re-selection raises CV MSE from 204.5  to 265.8 (+30%) and bootstrap
 208.7 to 300.5 (also +44%). This   gap is the possible selection  leakage in Q1 (gene chosen
 on data including test patients). The winner is unstable — 34852_g_at
 takes only 164/500 CV folds (35296_at 107, 1074_at 61, 1213_at 58; 42
 distinct winners; bootstrap: 1213_at most often, 713 distinct). Since
 var(D2R) = 257.8, the honest one-gene model predicts new patients no
-better than the grand mean.
+better than the grand mean. 
 
 ## 2b. Two-gene model, genes selected anew
 
@@ -376,20 +377,20 @@ Lasso: r = 0.619, 11 genes. Two-gene OLS does better on this split
 candidate set was screened on all 96 patients, the Q2 leakage, flattering
 every method vs the honest MSE ≈ 260. With only 50 pre-screened
 predictors the p ≫ n problem is mild; penalization earns its keep at
-thousands of candidates (Q4d).
-
-*Why different gene counts?* Penalty geometry, not disagreement. Ridge's
-L2 penalty λΣβ² is smooth: it shrinks all coefficients toward zero but
-essentially never to exactly zero, so all 50 stay in. Lasso's L1 penalty
-λΣ|β| has corners on the axes, so optima land with many coefficients
-exactly zero — built-in selection (11 genes), keeping one representative
-per correlated group. Elastic net mixes both: selects like Lasso, shares
+thousands of candidates.
+The differences in gene numbers are due to the geometric
+properties of the penalty terms in Ridge and Lasso regression. this does not indicate a disagreement between the methods. 
+as each method used a different penalty term, they each had their own geometric properties which resulted in a different number of genes being selected.
+Ridge shrinks all the coefficients toward zero, but it does not set them to zero, hence all 50 genes are kept
+Lasso's L1 penalty λΣ|β| has corners on the axes, so optima land with many coefficients
+exactly zero built-in selection (11 genes), keeping one representative
+per correlated group. Elastic net mixes both; selects like Lasso, shares
 weight among correlated genes like Ridge.
 
 ## 3b. Partial correlation with simulated confounder
 
 Genes 34852_g_at + 1213_at; simulated age added to both genes and D2R
-(Notes Part 5 loadings 0.15 / 0.12 / 0.8, seed 42).
+
 
 ```{r q3b}
 valid <- !is.na(as.character(pData(ALL)$date.cr)) &
@@ -431,122 +432,138 @@ abline(lm(resid.g2 ~ resid.g1), col = "darkred", lwd = 2)
 par(mfrow = c(1, 1))
 ```
 
-Raw r = 0.927 (p < 2.2×10⁻¹⁶) is almost entirely manufactured by the
+From the results Raw r = 0.927 (p < 2.2×10⁻¹⁶), a near perfect positive correlation which is almost entirely influenced by the
 confounder (age correlates 0.98 / 0.92 with the inflated genes).
 Partial r controlling age = 0.273 (p = 0.0074), recovering the original
-0.289: the direct gene–gene association is modest, which is also why the
-second gene added little in Q2b.
-
-<!-- # Question 4 — GEO dataset GSE7390 -->
-
-<!-- Breast cancer (GPL96), 198 tumours × 22,283 probesets. Continuous -->
-<!-- annotation: **age** (24–60, complete). Binary grouping: **ER status** -->
-<!-- (134 ER+ / 64 ER−, both ≥ 25). Age/ER are in each sample's GEO -->
-<!-- description field. -->
-
-<!-- ## 4a. Cross-validation partitioning and issues -->
-
-<!-- K-fold CV partitions data into K disjoint folds; each fold is the test -->
-<!-- set once while the other K−1 train the model, and test errors are pooled. -->
-<!-- It estimates how the modelling *procedure* performs on unseen data. -->
-<!-- Issues: **(i) Leakage** — any choice learned from all data (gene -->
-<!-- selection, screening, tuning) must be re-derived inside each training -->
-<!-- fold, else MSE is optimistic (Q2: 204 leaky vs 266 honest). **(ii) Fold -->
-<!-- composition** — random folds can concentrate a subgroup/batch in one -->
-<!-- fold; stratify on outcome/class, and split correlated samples (same -->
-<!-- patient, replicates) at the independent-unit level. **(iii) Training-size -->
-<!-- bias** — CV trains on (K−1)/K of the data, slightly pessimistic for the -->
-<!-- final model. **(iv) Estimate variability** — one partition is one draw -->
-<!-- (Q1b rerun SD 5.7); repeat CV and report the distribution. **(v) -->
-<!-- Outliers** inflate MSE as test points and distort fits as training points -->
-<!-- (Q1c). **(vi) Benchmark** — compare MSE with predicting the mean -->
-<!-- (MSE = outcome variance). **(vii) Preprocessing** (normalization, -->
-<!-- screening) fitted on all samples leaks; strictly it belongs inside folds -->
-<!-- (checked for normalization in 4c). -->
-
-<!-- ## 4b. Best gene for age, 50 simulations -->
-
-<!-- ```{r q4-download} -->
-<!-- library(GEOquery) -->
-<!-- gse <- getGEO("GSE7390", GSEMatrix = TRUE)[[1]] -->
-<!-- expr.raw <- exprs(gse) -->
-<!-- desc <- pData(gse)$description -->
-<!-- grab <- function(key) sub(paste0(key, ": "), "", -->
-<!--                           regmatches(desc, regexpr(paste0(key, ": [^;]+"), desc))) -->
-<!-- age <- as.numeric(grab("age")); er <- as.numeric(grab("er")) -->
+0.289: the direct gene–gene association is modest.
 
 
-<!-- library(GEOquery) -->
-<!-- library(data.table) -->
+
+# Question 4 — GEO dataset GSE7390
+
+Breast cancer (GPL96), 198 tumours × 22,283 probesets. Continuous
+annotation: **age** (24–60, complete). Binary grouping: **ER status**
+(134 ER+ / 64 ER−, both ≥ 25). Age/ER are in each sample's GEO
+description field.
+
+## 4a. Cross-validation partitioning and issues
+
+K-fold CV partitions data into K disjoint folds; each fold is the test
+set once while the other K−1 train the model, and test errors are pooled.
+It estimates how the modelling *procedure* performs on unseen data.
+Issues: **(i) Leakage** — any choice learned from all data (gene
+selection, screening, tuning) must be able to be re-derived inside each training
+fold, otherwise the MSE will be over-optimistic. **(ii) Fold
+composition** — happens when random folds can concentrate a batch in one
+fold;  to reduce this stratification based on correlated samples split accross patients / replicates and stratify on outcome/class. 
+**(iii) Training-size bias** — CV trains on (K−1)/K of the data, slightly pessimistic for the
+final model. **(iv) Estimate variability** — one partition is one draw
+(Q1b rerun SD 5.7); repeat CV and report the distribution. **(v)
+Outliers** inflate MSE as test points and distort fits as training points
+(Q1c). **(vi) Benchmark** — compare MSE with predicting the mean
+(MSE = outcome variance). **(vii) Preprocessing** (normalization,
+screening) fitted on all samples leaks; strictly it belongs inside folds
+(checked for normalization in 4c).
+
+## 4b. Best gene for age, 50 simulations
+
+```{r q4-download}
+library(GEOquery)
+gse <- getGEO("GSE7390", GSEMatrix = TRUE)[[1]]
+expr.raw <- exprs(gse)
+desc <- pData(gse)$description
+grab <- function(key) {
+    sub(
+        paste0(key, ": "), "",
+        regmatches(desc, regexpr(paste0(key, ": [^;]+"), desc))
+    )
+}
+age <- as.numeric(grab("age"))
+er <- as.numeric(grab("er"))
 
 
-<!-- ## -->
-<!-- gse <- getGEO("GSE7390")[[1]] -->
-<!-- metadata <- pData(gse) -->
-<!-- expr <- exprs(gse) -->
+library(GEOquery)
+library(data.table)
 
-<!-- dim(expr) -->
-<!-- length(metadata$`age:ch1`) -->
 
-<!-- ``` -->
+##
+gse <- getGEO("GSE7390")[[1]]
+metadata <- pData(gse)
+expr <- exprs(gse)
 
-<!-- ```{r q4-prep} -->
-<!-- dim(expr.raw); range(age); table(er) -->
-<!-- boxplot(expr.raw[, 1:40], outline = FALSE, las = 2, cex.axis = 0.6, -->
-<!--         main = "GSE7390 raw per-sample distributions (first 40)", -->
-<!--         ylab = "expression (log2 scale)") -->
-<!-- range(apply(expr.raw, 2, median)); range(apply(expr.raw, 2, IQR)) -->
-<!-- ``` -->
+dim(expr)
+length(metadata$`age:ch1`)
+```
 
-<!-- Per-sample medians span 7.30–8.02: **not normalized across samples**, so -->
-<!-- quantile normalization is applied before analysis (effect checked in 4c). -->
+```{r q4-prep}
+dim(expr.raw)
+range(age)
+table(er)
+boxplot(expr.raw[, 1:40],
+    outline = FALSE, las = 2, cex.axis = 0.6,
+    main = "GSE7390 raw per-sample distributions (first 40)",
+    ylab = "expression (log2 scale)"
+)
+range(apply(expr.raw, 2, median))
+range(apply(expr.raw, 2, IQR))
+```
 
-<!-- ```{r q4b} -->
-<!-- expr.qn <- normalizeBetweenArrays(expr.raw, method = "quantile") -->
-<!-- range(apply(expr.qn, 2, median)); var(age)  # null-model MSE benchmark -->
-<!-- X.qn <- t(expr.qn); X2.qn <- X.qn^2 -->
-<!-- best.genes(X.qn, X2.qn, age, seq_along(age), k = 5)  # full-data top 5 -->
-<!-- set.seed(5) -->
-<!-- all.best.xval.genes <- character(); mse.xval.q4b <- numeric(50) -->
-<!-- all.best.boot.genes <- character(); mse.boot.q4b <- numeric(50) -->
-<!-- n.obs <- length(age) -->
-<!-- for (i.sim in 1:50) {              # 50 simulations -->
-<!--   xval.grps <- sample(1:n.obs %% n.xval + 1) -->
-<!--   s2.xval <- numeric() -->
-<!--   for (i.xval in 1:n.xval) {       # 5-fold CV, best gene anew per fold -->
-<!--     train.idx <- which(xval.grps != i.xval); test.idx <- which(xval.grps == i.xval) -->
-<!--     best.gene <- best.genes(X.qn, X2.qn, age, train.idx, k = 1) -->
-<!--     all.best.xval.genes <- c(all.best.xval.genes, best.gene) -->
-<!--     tmp.df <- data.frame(G = X.qn[, best.gene], AGE = age) -->
-<!--     lm.xval <- lm(AGE ~ G, tmp.df[train.idx, ]) -->
-<!--     test.pred <- predict(lm.xval, tmp.df[test.idx, ]) -->
-<!--     s2.xval <- c(s2.xval, (test.pred - tmp.df$AGE[test.idx])^2) -->
-<!--   } -->
-<!--   mse.xval.q4b[i.sim] <- mean(s2.xval) -->
-<!--   s2.boot <- numeric() -->
-<!--   for (i.boot in 1:50) {           # bootstrap n = 50, best gene anew -->
-<!--     train.idx <- sample(n.obs, replace = TRUE) -->
-<!--     test.idx  <- (1:n.obs)[!(1:n.obs) %in% train.idx] -->
-<!--     best.gene <- best.genes(X.qn, X2.qn, age, train.idx, k = 1) -->
-<!--     all.best.boot.genes <- c(all.best.boot.genes, best.gene) -->
-<!--     tmp.df <- data.frame(G = X.qn[, best.gene], AGE = age) -->
-<!--     lm.boot <- lm(AGE ~ G, tmp.df[train.idx, ]) -->
-<!--     test.pred <- predict(lm.boot, tmp.df[test.idx, ]) -->
-<!--     s2.boot <- c(s2.boot, (test.pred - tmp.df$AGE[test.idx])^2) -->
-<!--   } -->
-<!--   mse.boot.q4b[i.sim] <- mean(s2.boot) -->
-<!-- } -->
-<!-- rbind("CV (50 reps)"   = c(mean = mean(mse.xval.q4b), sd = sd(mse.xval.q4b)), -->
-<!--       "boot (50 reps)" = c(mean = mean(mse.boot.q4b), sd = sd(mse.boot.q4b))) -->
-<!-- head(sort(table(all.best.xval.genes), decreasing = TRUE), 5)  # top 5, of 250 -->
-<!-- head(sort(table(all.best.boot.genes), decreasing = TRUE), 5)  # of 2,500 -->
-<!-- ``` -->
+Per-sample medians span 7.30–8.02: **not normalized across samples**, so
+quantile normalization is applied before analysis.
 
-<!-- Unlike Q2, one gene dominates: **220147_s_at** (|r| = 0.39 with age) wins -->
-<!-- 218/250 CV folds and 759/2,500 bootstrap resamples; top-5 completed by -->
-<!-- 205896_at, 216733_s_at, 203619_s_at, 204067_at. Honest CV MSE 47.7 beats -->
-<!-- the null var(age) = 52.2 (~9% of variance); bootstrap MSE 55.5 does not -->
-<!-- (noisier selection: 393 distinct winners). -->
+```{r q4b}
+expr.qn <- normalizeBetweenArrays(expr.raw, method = "quantile")
+range(apply(expr.qn, 2, median))
+var(age) # null-model MSE benchmark
+X.qn <- t(expr.qn)
+X2.qn <- X.qn^2
+best.genes(X.qn, X2.qn, age, seq_along(age), k = 5) # full-data top 5
+set.seed(5)
+all.best.xval.genes <- character()
+mse.xval.q4b <- numeric(50)
+all.best.boot.genes <- character()
+mse.boot.q4b <- numeric(50)
+n.obs <- length(age)
+for (i.sim in 1:50) { # 50 simulations
+    xval.grps <- sample(1:n.obs %% n.xval + 1)
+    s2.xval <- numeric()
+    for (i.xval in 1:n.xval) { # 5-fold CV, best gene anew per fold
+        train.idx <- which(xval.grps != i.xval)
+        test.idx <- which(xval.grps == i.xval)
+        best.gene <- best.genes(X.qn, X2.qn, age, train.idx, k = 1)
+        all.best.xval.genes <- c(all.best.xval.genes, best.gene)
+        tmp.df <- data.frame(G = X.qn[, best.gene], AGE = age)
+        lm.xval <- lm(AGE ~ G, tmp.df[train.idx, ])
+        test.pred <- predict(lm.xval, tmp.df[test.idx, ])
+        s2.xval <- c(s2.xval, (test.pred - tmp.df$AGE[test.idx])^2)
+    }
+    mse.xval.q4b[i.sim] <- mean(s2.xval)
+    s2.boot <- numeric()
+    for (i.boot in 1:50) { # bootstrap n = 50, best gene anew
+        train.idx <- sample(n.obs, replace = TRUE)
+        test.idx <- (1:n.obs)[!(1:n.obs) %in% train.idx]
+        best.gene <- best.genes(X.qn, X2.qn, age, train.idx, k = 1)
+        all.best.boot.genes <- c(all.best.boot.genes, best.gene)
+        tmp.df <- data.frame(G = X.qn[, best.gene], AGE = age)
+        lm.boot <- lm(AGE ~ G, tmp.df[train.idx, ])
+        test.pred <- predict(lm.boot, tmp.df[test.idx, ])
+        s2.boot <- c(s2.boot, (test.pred - tmp.df$AGE[test.idx])^2)
+    }
+    mse.boot.q4b[i.sim] <- mean(s2.boot)
+}
+rbind(
+    "CV (50 reps)" = c(mean = mean(mse.xval.q4b), sd = sd(mse.xval.q4b)),
+    "boot (50 reps)" = c(mean = mean(mse.boot.q4b), sd = sd(mse.boot.q4b))
+)
+head(sort(table(all.best.xval.genes), decreasing = TRUE), 5) # top 5, of 250
+head(sort(table(all.best.boot.genes), decreasing = TRUE), 5) # of 2,500
+```
+
+Unlike Q2, one gene dominates: **220147_s_at** (|r| = 0.39 with age) wins
+218/250 CV folds and 759/2,500 bootstrap resamples; top-5 completed by
+205896_at, 216733_s_at, 203619_s_at, 204067_at. Honest CV MSE 47.7 beats
+the null var(age) = 52.2 (~9% of variance); bootstrap MSE 55.5 does not
+(noisier selection: 393 distinct winners).
 
 
 ## 4b. Best gene for age, 50 simulations
