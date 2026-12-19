@@ -4,6 +4,8 @@ author: "Martin Djamongue"
 date: "2026-12-16"
 output: html_document
 ---
+github: https://github.com/m45st/RBIF111-Bioinformatics/blob/main/Week%207%20Predictive%20Accuracy%2C%20Cross-Validation%2C%20and%20Multiple%20Linear%20Regression/12.15.2026.crossVal.Regg.md..Rmd
+
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = T, message = F, warning = F)
@@ -461,109 +463,7 @@ final model. **(iv) Estimate variability** — one partition is one draw
 (Q1b rerun SD 5.7); repeat CV and report the distribution. **(v)
 Outliers** inflate MSE as test points and distort fits as training points
 (Q1c). **(vi) Benchmark** — compare MSE with predicting the mean
-(MSE = outcome variance). **(vii) Preprocessing** (normalization,
-screening) fitted on all samples leaks; strictly it belongs inside folds
-(checked for normalization in 4c).
-
-## 4b. Best gene for age, 50 simulations
-
-```{r q4-download}
-library(GEOquery)
-gse <- getGEO("GSE7390", GSEMatrix = TRUE)[[1]]
-expr.raw <- exprs(gse)
-desc <- pData(gse)$description
-grab <- function(key) {
-    sub(
-        paste0(key, ": "), "",
-        regmatches(desc, regexpr(paste0(key, ": [^;]+"), desc))
-    )
-}
-age <- as.numeric(grab("age"))
-er <- as.numeric(grab("er"))
-
-
-library(GEOquery)
-library(data.table)
-
-
-##
-gse <- getGEO("GSE7390")[[1]]
-metadata <- pData(gse)
-expr <- exprs(gse)
-
-dim(expr)
-length(metadata$`age:ch1`)
-```
-
-```{r q4-prep}
-dim(expr.raw)
-range(age)
-table(er)
-boxplot(expr.raw[, 1:40],
-    outline = FALSE, las = 2, cex.axis = 0.6,
-    main = "GSE7390 raw per-sample distributions (first 40)",
-    ylab = "expression (log2 scale)"
-)
-range(apply(expr.raw, 2, median))
-range(apply(expr.raw, 2, IQR))
-```
-
-Per-sample medians span 7.30–8.02: **not normalized across samples**, so
-quantile normalization is applied before analysis.
-
-```{r q4b}
-expr.qn <- normalizeBetweenArrays(expr.raw, method = "quantile")
-range(apply(expr.qn, 2, median))
-var(age) # null-model MSE benchmark
-X.qn <- t(expr.qn)
-X2.qn <- X.qn^2
-best.genes(X.qn, X2.qn, age, seq_along(age), k = 5) # full-data top 5
-set.seed(5)
-all.best.xval.genes <- character()
-mse.xval.q4b <- numeric(50)
-all.best.boot.genes <- character()
-mse.boot.q4b <- numeric(50)
-n.obs <- length(age)
-for (i.sim in 1:50) { # 50 simulations
-    xval.grps <- sample(1:n.obs %% n.xval + 1)
-    s2.xval <- numeric()
-    for (i.xval in 1:n.xval) { # 5-fold CV, best gene anew per fold
-        train.idx <- which(xval.grps != i.xval)
-        test.idx <- which(xval.grps == i.xval)
-        best.gene <- best.genes(X.qn, X2.qn, age, train.idx, k = 1)
-        all.best.xval.genes <- c(all.best.xval.genes, best.gene)
-        tmp.df <- data.frame(G = X.qn[, best.gene], AGE = age)
-        lm.xval <- lm(AGE ~ G, tmp.df[train.idx, ])
-        test.pred <- predict(lm.xval, tmp.df[test.idx, ])
-        s2.xval <- c(s2.xval, (test.pred - tmp.df$AGE[test.idx])^2)
-    }
-    mse.xval.q4b[i.sim] <- mean(s2.xval)
-    s2.boot <- numeric()
-    for (i.boot in 1:50) { # bootstrap n = 50, best gene anew
-        train.idx <- sample(n.obs, replace = TRUE)
-        test.idx <- (1:n.obs)[!(1:n.obs) %in% train.idx]
-        best.gene <- best.genes(X.qn, X2.qn, age, train.idx, k = 1)
-        all.best.boot.genes <- c(all.best.boot.genes, best.gene)
-        tmp.df <- data.frame(G = X.qn[, best.gene], AGE = age)
-        lm.boot <- lm(AGE ~ G, tmp.df[train.idx, ])
-        test.pred <- predict(lm.boot, tmp.df[test.idx, ])
-        s2.boot <- c(s2.boot, (test.pred - tmp.df$AGE[test.idx])^2)
-    }
-    mse.boot.q4b[i.sim] <- mean(s2.boot)
-}
-rbind(
-    "CV (50 reps)" = c(mean = mean(mse.xval.q4b), sd = sd(mse.xval.q4b)),
-    "boot (50 reps)" = c(mean = mean(mse.boot.q4b), sd = sd(mse.boot.q4b))
-)
-head(sort(table(all.best.xval.genes), decreasing = TRUE), 5) # top 5, of 250
-head(sort(table(all.best.boot.genes), decreasing = TRUE), 5) # of 2,500
-```
-
-Unlike Q2, one gene dominates: **220147_s_at** (|r| = 0.39 with age) wins
-218/250 CV folds and 759/2,500 bootstrap resamples; top-5 completed by
-205896_at, 216733_s_at, 203619_s_at, 204067_at. Honest CV MSE 47.7 beats
-the null var(age) = 52.2 (~9% of variance); bootstrap MSE 55.5 does not
-(noisier selection: 393 distinct winners).
+(MSE = outcome variance).
 
 
 ## 4b. Best gene for age, 50 simulations
@@ -678,7 +578,7 @@ the null var(age) = 52.2 (~9% of variance); bootstrap MSE 55.5 does not
 ## 4c. 250 simulations; outliers and normalization
 
 ```{r q4c}
-set.seed(6)
+
 all.best.xval.genes.250 <- character()
 mse.xval.q4c <- numeric(250)
 all.best.boot.genes.250 <- character()
@@ -793,8 +693,7 @@ Age has no Q1c-style outlier (24–60, compact MSE distributions);
 instability here lives in gene choice under resampling, not one patient.
 Normalization changes almost nothing (raw CV MSE 47.36 vs QN 47.27, same
 top genes) because per-sample shifts move all genes together and
-correlation ranking + refit intercept absorb them — luck of this dataset,
-not a reason to skip the check.
+correlation ranking + refit intercept absorb them. assessment should be done anyways.
 
 ## 4d. Penalized logistic regression for ER status
 
@@ -845,7 +744,7 @@ sel <- data.frame(gene = rownames(cf)[nz], coef = as.numeric(cf[nz]))
 head(sel[order(abs(sel$coef), decreasing = TRUE), ], 10)
 intersect(sel$gene, names(head(sort(table(all.best.xval.genes),
     decreasing = TRUE
-), 5))) # overlap with Q4b
+), 5))) 
 ```
 
 ER status is strongly predictable: CV AUC 0.908, test AUC 0.917, 41 genes
@@ -857,4 +756,4 @@ features predicting the continuous outcome do not discriminate the binary
 grouping.
 
 
-
+Github: https://github.com/m45st/RBIF111-Bioinformatics/blob/main/Week%207%20Predictive%20Accuracy%2C%20Cross-Validation%2C%20and%20Multiple%20Linear%20Regression/12.15.2026.crossVal.Regg.md..Rmd
