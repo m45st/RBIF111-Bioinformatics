@@ -1,0 +1,118 @@
+---
+title: "12.08.2026.Resampling.md"
+author: "Martin Djamongue"
+date: "2026-12-08"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+
+data setup
+```{r}
+library(ALL)
+data(ALL)
+library(boot)
+library(ggplot2)
+pdat <- pData(ALL)
+expr <- exprs(ALL)
+## Two-level B/T subtype from the finer-grained BT attribute:
+pdat$BT2 <- factor(substring(pdat$BT, 1, 1), levels = c("B", "T"))
+table(pdat$BT)
+table(pdat$BT2)
+```
+
+#### 1. testing association between gene expression between B-T cells.
+
+```{r}
+keep.bt <- !is.na(pdat$BT2)
+bt_cells <- pdat$BT2[keep.bt]
+ex_bt_cells <- expr[, keep.bt]
+
+p.vals_cells <- sapply(1:nrow(ex_bt_cells), function(i) {
+  anova(lm(ex_bt_cells[i, ] ~ bt_cells))[["Pr(>F)"]][1]
+})
+names(p.vals_cells) <- rownames(ex_bt_cells)
+
+# Null hypothesis: The average gene expression is the same in B and T cells.
+# Alternative hypothesis: The average gene expression is different in B and T cells.
+
+hist(p.vals_cells,
+  breaks = 20, col = "purple", border = "white",
+  main = "ANOVA p-values: expression vs B/T subtype (12,625 genes)",
+  xlab = "p-value"
+)
+
+top.gene <- names(which.min(p.vals_cells))
+top.gene
+min(p.vals_cells)
+
+boxplot(ex_bt_cells[top.gene, ] ~ bt_cells,
+  col = c("steelblue", "tomato"),
+  xlab = "Disease subtype", ylab = "Expression (log2)",
+  main = paste("Most significant gene:", top.gene)
+)
+
+tapply(ex_bt_cells[top.gene, ], bt_cells, mean)
+```
+
+The distribution of p.values  from the histogram is a  skewed to the right. The boxplot  shows a higher  mean expression  in T-cells comapred to B-cells. Though the B-cells seem to have some outliers based on the boxplot. Most of the p-values are also around 0, this means most of the genes are significantly differentially expressed between B and T cells.
+
+
+#### 2. Testing whether there is significant association between “BT” disease subtype in the two-level categorical form (with just B and T levels) and gender of the subjects using contingency tables
+
+```{r}
+bt_tbl <- table(BT = pdat$BT2, sex = pdat$sex)
+bt_tbl
+chisq.test(bt_tbl)
+chisq.test(bt_tbl, correct = FALSE)$expected
+```
+H0: disease subtype and gender are independent.
+H1: disease subtype and gender are dependent. 
+Based on the chi-squared test with 1 degrees of freedom, the p-value is  0.3285. This is greater than the significance level of 0.05, so we fail to reject the null hypothesis and conclude that there is no significant association between disease subtype and gender.
+fisher's exact test won't be necessary here since all the expected counts are greater than 5, as shown in the `chisq.test(bt_tbl, correct = FALSE)$expected` output.
+
+
+#### 3. Testing whether there is a significant difference between means of the subjects
+
+```{r}
+# H0: The mean age of B-cells and T-cells is the same.
+# H1: The mean age of B-cells and T-cells is different.
+
+bt.valid <- pdat[!is.na(pdat$BT2) & !is.na(pdat$age), ]
+
+age.b <- bt.valid$age[bt.valid$BT2 == "B"]
+age.t <- bt.valid$age[bt.valid$BT2 == "T"]
+
+# check for normality
+shapiro.test(age.b) # p-value = 4.766e-06  ...  not normally distributed
+shapiro.test(age.t) #  p-value = 0.08971 ---- normally distributed
+
+# t-test
+t.test(age.b, age.t, var.equal = TRUE)
+```
+From the t.test results, the p-values is  p-value = 0.1726, which is greater than the significance level of 0.05.  we fail to reject the null hypothesis and conclude that there is no significant difference between the mean age of B-cells and T-cells.
+Also, the Shapiro-Wilk test results  show that the age of T-cells is normally distributed, but the age of B-cells is not normally distributed. regular t.test was performed anyway despite the assumption of normality being violated because sample sizes are sufficiently large.
+
+#### estimating difference in mean using permutation test
+
+```{r}
+diff.ori_mean <- mean(age.b) - mean(age.t)
+diff.sim_mean <- numeric(10000)
+for (i in 1:10000) {
+  x.tmp <- sample(bt.valid$age) # reshuffle ages across labels
+  diff.sim_mean[i] <- mean(x.tmp[bt.valid$BT2 == "B"]) - mean(x.tmp[bt.valid$BT2 == "T"])
+}
+mean(abs(diff.sim_mean) >= abs(diff.ori_mean))
+```
+
+
+
+
+
+
+
+
+
