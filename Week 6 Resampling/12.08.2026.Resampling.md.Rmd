@@ -93,13 +93,14 @@ shapiro.test(age.t) #  p-value = 0.08971 ---- normally distributed
 # t-test
 t.test(age.b, age.t, var.equal = TRUE)
 ```
-From the t.test results, the p-values is  p-value = 0.1726, which is greater than the significance level of 0.05.  we fail to reject the null hypothesis and conclude that there is no significant difference between the mean age of B-cells and T-cells.
+From the t.test results, the p-values is  p-value = 0.0.2353, which is greater than the significance level of 0.05.  we fail to reject the null hypothesis and conclude that there is no significant difference between the mean age of B-cells and T-cells.
 Also, the Shapiro-Wilk test results  show that the age of T-cells is normally distributed, but the age of B-cells is not normally distributed. regular t.test was performed anyway despite the assumption of normality being violated because sample sizes are sufficiently large.
 
-#### estimating difference in mean using permutation test
+#### . estimating difference in mean using permutation test
 
 ```{r}
 diff.ori_mean <- mean(age.b) - mean(age.t)
+diff.ori_mean
 diff.sim_mean <- numeric(10000)
 for (i in 1:10000) {
   x.tmp <- sample(bt.valid$age) # reshuffle ages across labels
@@ -108,11 +109,331 @@ for (i in 1:10000) {
 mean(abs(diff.sim_mean) >= abs(diff.ori_mean))
 ```
 
+Both the bootstrap and the t.test p-values are greater than 0.05, so we fail to reject the null hypothesis and conclude that there is no significant difference between the mean age of B-cells and T-cells.
+
+#### CIs , stratified vs non-stratified bootstrap confidence intervals for the difference in the mean of "age" 
+
+```{r}
+diff.stat <- function(d, i) {
+  mean(d$age[i][d$BT2[i] == "B"]) - mean(d$age[i][d$BT2[i] == "T"])
+}
+
+
+boot.strat <- boot(bt.valid, diff.stat, 10000, strata = bt.valid$BT2)
+boot.ci(boot.strat, type = "perc")$percent[4:5]
+
+
+boot.unstrat <- boot(bt.valid, diff.stat, 10000)
+boot.ci(boot.unstrat, type = "perc")$percent[4:5]
+```
+t.test CI =  -2.228889  8.984383
+stratified bootstrap CI =   -1.373145  8.036976
+non-stratified bootstrap CI =    -1.411982  8.044738
+All three confidence intervals contain 0, which is consistent with the results of the permutation test and the t-test.
+
+
+#### 4. FDR. vs Bonferroni
+
+
+
+```{r}
+run.t <- function(ex, grp) {
+  sapply(1:nrow(ex), function(i) {
+    t.test(ex[i, grp == levels(grp)[1]], ex[i, grp == levels(grp)[2]])$p.value
+  })
+}
+
+# H0: mean expression is same in men and women.
+# H1: mean expression is different in men and women.
+
+keep.sex <- !is.na(pdat$sex)
+p.sex <- run.t(expr[, keep.sex], droplevels(pdat$sex[keep.sex])) # (a) M vs F
+p.bt <- run.t(ex_bt_cells, bt_cells) # (b) B vs T
+
+# H0: The mean age of B-cells and T-cells is the same.
+# H1: The mean age of B-cells and T-cells is different.
+
+keep.age <- !is.na(pdat$age)
+age.v <- pdat$age[keep.age]
+ex.age <- expr[, keep.age]
+p.age <- sapply(1:nrow(ex.age), function(i) { # (c) expr ~ age
+  anova(lm(ex.age[i, ] ~ age.v))[["Pr(>F)"]][1]
+})
+
+summarise.screen <- function(p) {
+  c(
+    raw.p.under.0.05 = sum(p < 0.05),
+    FDR.q.under.0.05 = sum(p.adjust(p, "BH") < 0.05),
+    Bonf.under.0.05 = sum(p.adjust(p, "bonferroni") < 0.05),
+    smallest.p = min(p)
+  )
+}
+rbind(
+  sex = summarise.screen(p.sex),
+  BT = summarise.screen(p.bt),
+  age = summarise.screen(p.age)
+)
+```
+From the results, it's evident that the FDR correction method is less stringent than the Bonferroni correction method. 
+looking at the sex ~ expr and BT ~ expr cases, there are more significant genes in the BT ~ expr case compared to the sex ~ expr case. 
+But a lot more p-values in the BT are dropped when using the Bonferroni correction method compared to the FDR correction method.
+in Age ~ expr case none are significant under FDR or Bonferroni correction methods. which means age is not a good predictor of gene expression levels.
+
+
+#### 5. Comparing results of significance of gene expression( 3 genes) and patient age relationship as assessed by ANOVA on linear model fit (same as we did before) and by permutation approach.
+(40419_at, 445_at and 33925_at )
+
+```{r}
+list.res <- list()
+p.val.tbl <- NULL
+three.genes <- c("40419_at", "445_at", "33925_at")
+
+for (g in three.genes) {
+  x.exprs <- expr[g, keep.age]
+  lm.ori <- lm(x.exprs ~ age.v)
+  ori.slope <- coef(lm.ori)[2]
+  ori.sum.sq <- anova(lm.ori)[["Sum Sq"]][1]
+  n.sim <- 1000
+  slope.sim <- numeric(n.sim)
+  sum.sq.sim <- numeric(n.sim)
+  for (i.sim in 1:n.sim) {
+    x.exprs.sim <- sample(x.exprs) # permute: null of no association
+    lm.sim <- lm(x.exprs.sim ~ age.v)
+    slope.sim[i.sim] <- coef(lm.sim)[2]
+    sum.sq.sim[i.sim] <- anova(lm.sim)[["Sum Sq"]][1]
+  }
+  list.res[[g]] <- list(
+    ori.slope = ori.slope, ori.sum.sq = ori.sum.sq,
+    slope.sim = slope.sim, sum.sq.sim = sum.sq.sim
+  )
+  p.val.tbl <- rbind(p.val.tbl, data.frame(
+    gene = g,
+    anova.p = anova(lm.ori)[["Pr(>F)"]][1],
+    perm.p.slope = mean(abs(slope.sim) >= abs(ori.slope)),
+    perm.p.sumsq = mean(sum.sq.sim >= ori.sum.sq)
+  ))
+}
+p.val.tbl
+
+par(mfrow = c(3, 2))
+for (g in three.genes) {
+  hist(list.res[[g]]$slope.sim,
+    breaks = 30, col = "steelblue", border = "white",
+    main = paste(g, "— permuted slopes"), xlab = "slope"
+  )
+  abline(v = list.res[[g]]$ori.slope, col = "red", lwd = 2)
+  hist(list.res[[g]]$sum.sq.sim,
+    breaks = 30, col = "steelblue", border = "white",
+    main = paste(g, "— permuted Sum Sq"), xlab = "Sum Sq"
+  )
+  abline(v = list.res[[g]]$ori.sum.sq, col = "red", lwd = 2)
+}
+```
+For the parametric ANOVA test results shows p-values = 4.243902e-06 for 40419_at,  1.557745e-03 for 445_at, and 4.224203e-01 for 33925_at. Since these p-values are less than the significance level (0.05), we reject H0: and 
+conclude that there's a signigicant association between gene expression and age. But the permutation test deviats from this conclusion for 33925_at as the p-value is greater than 0.05.
+
+
+
+#### 6. deriving confidence intervals (CIs) for 1) for the regression coefficient for slope of the gene expression vs age fit and 2) for the variance explained by it using bootstrap.
 
 
 
 
+```{r}
+attr <-
+  # the attributes of the fit we will need to pull out
+  # the statistic function for boot(); returns a vector of TWO values we want
+  # to bootstrap – yes, we can bootstrap many statistics at once!
+  boot.lm.fit <- function(df.tmp, idx) {
+    "Function that performs an ANOVA on the linear model"
+  }
+# tables of the results, for printing:
+ci.res <- NULL
+t.res <- NULL # this will hold the data we will later need for plotting
+ci.confint <- NULL
+# now run the simulation:
+for (g in three.genes) { # for each gene g we were asked to examine:
+
+  x.df <- "build a data frame with expression levels of g and ages as the two columns"
+  ci.tmp <- "calculate the confidence intervals for the linear fit on the orig. data"
+
+  ci.confint <- "save the confidence interval of the slope"
+
+  # now recompute confidence intervals by bootstrap:
+  boot.res <- boot(x.df, boot.lm.fit, 1000) # run bootstrap with our statistic
+  for (i in 1:2) { # for each of the two statistics our function returns:
+    ci.tmp <- "calculate two bootstrapped confidence intervals (note 'index=i')"
+    # generate a column of the output table that should include:
+    # The “center” value of the statistic,
+    # The low/high boundaries of CI estimated under assumption of normality,
+    # The low/high boundaries of the CI calculated using the ercentile approximation:
+
+    ci.res <- "add the column just created to the output table"
+
+    t.res <- "save ALL 1000 bootstrapped values of the statistics of interest"
+  }
+}
+```
+
+```{r}
+boot.lm.fit <- function(df.tmp, idx) {
+  fit <- lm(expr ~ age, data = df.tmp[idx, ])
+  c(slope = coef(fit)[2], sum.sq = anova(fit)[["Sum Sq"]][1])
+}
+
+
+ci.res <- NULL
+t.res <- list()
+ci.confint <- NULL
+for (g in three.genes) {
+  x.df <- data.frame(expr = expr[g, keep.age], age = age.v)
+  ci.confint <- rbind(ci.confint, data.frame(
+    gene = g,
+    lo = confint(lm(expr ~ age, data = x.df))[2, 1],
+    hi = confint(lm(expr ~ age, data = x.df))[2, 2]
+  ))
+  boot.res <- boot(x.df, boot.lm.fit, 1000)
+  t.res[[g]] <- boot.res$t
+  for (i in 1:2) {
+    ci <- boot.ci(boot.res, type = c("norm", "perc"), index = i)
+    ci.res <- rbind(ci.res, data.frame(
+      gene = g,
+      statistic = c("slope", "sum.sq")[i], center = boot.res$t0[i],
+      norm.lo = ci$normal[2], norm.hi = ci$normal[3],
+      perc.lo = ci$percent[4], perc.hi = ci$percent[5]
+    ))
+  }
+}
+ci.res
+ci.confint # confint() slope CIs from the linear model, for comparison
+```
+
+all three CI (parametric confidence interval from the linear model, confidence interval under assumption of normality, and confidence interval using the percentile approximation) are very similar. 
+they all include zero, which means that we cannot reject the null hypothesis that the gene expression of the gene is independent of age.
+There's a slightly negative relationship between age and the gene expression of the three genes, as expected.
+
+#### 7. GSE19420 (microarray, platform GPL570; human skeletal muscle) , with n = 42
+
+```{r}
+library(GEOquery)
+library(data.table)
+
+gse <- getGEO("GSE19420")[[1]]
+metadata <- pData(gse)
+expr <- exprs(gse) # probes x metadata, log2 scale
+metadata$group <- sub("group: ", "", metadata$characteristics_ch1)
+metadata$age <- as.numeric(sub("age: ", "", metadata$characteristics_ch1.1))
+metadata$bmi <- as.numeric(sub("bmi: ", "", metadata$characteristics_ch1.2))
+metadata$tx <- grepl("T2DM|diabet", metadata$group, ignore.case = TRUE)
+table(metadata$group)
+table(metadata$tx) # expect 24 control / 18 treatment
+gsm_string <- paste(as.integer(metadata$tx), collapse = "")
+```
+
+```{r}
+boxplot(expr,
+  outline = FALSE, col = "steelblue",
+  main = "GSE19420 expression distributions per sample",
+  ylab = "log2 expression", xlab = "sample"
+)
+range(apply(expr, 2, median))
+range(apply(expr, 2, IQR))
+```
+
+
+```{r}
+library(limma)
+
+sml <- paste("G", as.integer(metadata$tx), sep = "")
+design <- model.matrix(~ 0 + factor(sml))
+colnames(design) <- c("G0", "G1")
+fit2 <- eBayes(contrasts.fit(
+  lmFit(expr, design),
+  makeContrasts(G1 - G0, levels = design)
+), 0.01)
+
+tT <- topTable(fit2, adjust = "fdr", sort.by = "B", number = Inf)
+tbl <- data.frame(
+  ID = rownames(tT), logFC = tT$logFC,
+  P.Value = tT$P.Value, adj.P.Val = tT$adj.P.Val,
+  expr[rownames(tT), ], check.names = FALSE
+)
+dim(tbl)
+head(tbl[, 1:4])
 
 
 
+p.bmi <- sapply(1:nrow(expr), function(i) {
+  anova(lm(metadata$bmi ~ expr[i, ]))[["Pr(>F)"]][1]
+})
+names(p.bmi) <- rownames(expr)
+ok <- !is.na(p.bmi) # 4,397 zero-variance probes give no p-value
+p.bonf <- p.fdr <- rep(NA_real_, length(p.bmi))
+names(p.bonf) <- names(p.fdr) <- names(p.bmi)
+p.bonf[ok] <- p.adjust(p.bmi[ok], "bonferroni")
+p.fdr[ok] <- p.adjust(p.bmi[ok], "BH")
+tbl$p.bmi.raw <- p.bmi[tbl$ID]
+tbl$p.bmi.bonf <- p.bonf[tbl$ID]
+tbl$p.bmi.fdr <- p.fdr[tbl$ID]
+c(
+  raw = sum(p.bmi < 0.05, na.rm = TRUE),
+  FDR = sum(p.fdr < 0.05, na.rm = TRUE),
+  Bonf = sum(p.bonf < 0.05, na.rm = TRUE),
+  smallest.p = min(p.bmi, na.rm = TRUE)
+)
 
+par(mfrow = c(1, 3))
+for (nm in c("p.bmi.raw", "p.bmi.bonf", "p.bmi.fdr")) {
+  p <- sort(tbl[[nm]])
+  plot(-log10(p),
+    pch = 16, cex = 0.4, col = "steelblue",
+    main = nm, xlab = "genes ordered by significance",
+    ylab = expression(-log[10](p))
+  )
+  abline(h = -log10(0.05), col = "red", lty = 2)
+}
+```
+
+H0: there is no association between gene expression and BMI
+H1: there is an association between gene expression and BMI
+Based on the raw p-values we reject H0: and conclude that there's a signigicant association between gene expression and BMI. However, Bonferroni correction and Benjamini-Hochberg correction suggests that there is no signigicant association between gene expression and BMI.
+The plot clearly shows that raw p-values are not significant as they are all above the threshold of 0.05.
+
+
+#### 7b.comparing average expression between the treatment and control samples (the same grouping used by the fold-change calculation performed automatically when the dataset was downloaded) using a Mann-Whitney U test.
+
+```{r}
+tx <- metadata$tx
+p.mwu <- sapply(1:nrow(expr), function(i) {
+  wilcox.test(expr[i, tx], expr[i, !tx])$p.value
+})
+names(p.mwu) <- rownames(expr)
+fc.adhoc <- rowMeans(expr[, tx]) / rowMeans(expr[, !tx]) # treatment / control
+ok.m <- !is.na(p.mwu)
+mwu.bonf <- mwu.fdr <- rep(NA_real_, length(p.mwu))
+names(mwu.bonf) <- names(mwu.fdr) <- names(p.mwu)
+mwu.bonf[ok.m] <- p.adjust(p.mwu[ok.m], "bonferroni")
+mwu.fdr[ok.m] <- p.adjust(p.mwu[ok.m], "BH")
+tbl$fc.adhoc <- fc.adhoc[tbl$ID]
+tbl$p.mwu.raw <- p.mwu[tbl$ID]
+tbl$p.mwu.bonf <- mwu.bonf[tbl$ID]
+tbl$p.mwu.fdr <- mwu.fdr[tbl$ID]
+c(
+  MWU.raw = sum(p.mwu < 0.05, na.rm = TRUE),
+  MWU.FDR = sum(mwu.fdr < 0.05, na.rm = TRUE),
+  MWU.Bonf = sum(mwu.bonf < 0.05, na.rm = TRUE),
+  limma.raw = sum(tbl$P.Value < 0.05),
+  limma.FDR = sum(tbl$adj.P.Val < 0.05),
+  limma.Bonf = sum(p.adjust(tbl$P.Value, "bonferroni") < 0.05)
+)
+
+> range(fc.adhoc)
+#[1] 0.7798441 1.3597708
+> range(2^tbl$logFC)
+#[1] 0.4175297 3.2248144
+```
+
+From the results, both limma and wilcox rank sum tests come to very similar conclusion: while there are some differences in the exact p-values and the number of significant genes, overall they agree on which genes are likely to be differentially expressed. 
+there are 4742 vs 4646  significantly diffentially expressed genes for limma and wilcox rank sum tests respectively at raw p<0.05. 
+also, under FDR and Bonferroni correction we limma does fairly better than wilcox rank sum test, this suggest that limma is more powerful than wilcox rank sum test. which is expected as limma uses linear regression and assumes normality of the data, while wilcox rank sum test is a non-parametric test.
+in terms of fold change, there's a strong positive correlation between the ad-hoc vs the download function's fold change.
