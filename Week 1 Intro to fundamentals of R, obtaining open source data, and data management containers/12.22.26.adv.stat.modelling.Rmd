@@ -169,9 +169,10 @@ TABLE_NAME <- q1_candidates[1] # selected repeated-measures data
 DBI::dbGetQuery(con, paste("DESCRIBE", TABLE_NAME))
 
 dat <- DBI::dbReadTable(con, TABLE_NAME)
+
+names(dat) <- tolower( names(dat))
 str(dat)
-names(dat) <- tolower(gsub("[^A-Za-z0-9]+", "_", names(dat)))
-names(dat)
+
 pick <- function(pattern) {
   hit <- grep(pattern, names(dat), value = TRUE)[1]
   stopifnot(!is.na(hit)); hit

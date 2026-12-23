@@ -357,7 +357,175 @@ display: none;
 </div>
 
 
+<p>Functions, packages and data setup.</p>
+<pre class="r"><code>library(repoquet)
+library(DBI)
+library(duckdb)
+library(ggplot2)
 
+GEODataDownload &lt;- function(DS, gpl, gsm, PlateAnnotInfo, GenerateMetaData, Technology) {
+  library(DESeq2)
+  library(limma)
+  library(data.table)
+  if (Technology == &quot;Array&quot;) {
+    gset &lt;- getGEO(DS)
+    if (length(gset) &gt; 1) idx &lt;- grep(gpl, attr(gset, &quot;names&quot;)) else idx &lt;- 1
+    gset &lt;- gset[[idx]]
+    fvarLabels(gset) &lt;- make.names(fvarLabels(gset))
+    comp &lt;- gsub(&quot; &quot;, &quot;&quot;, gsm)
+    comp &lt;- gsub(&quot;,&quot;, &quot;&quot;, comp)
+    gsms &lt;- paste0(comp)
+    #### Set up raw names ####
+    sml &lt;- c()
+    for (i in 1:nchar(gsms)) {
+      sml[i] &lt;- substr(gsms, i, i)
+    }
+    ex &lt;- exprs(gset)
+    qx &lt;- as.numeric(quantile(ex, c(0., 0.25, 0.5, 0.75, 0.99, 1.0), na.rm = T))
+    LogC &lt;- (qx[5] &gt; 100) ||
+      (qx[6] - qx[1] &gt; 50 &amp;&amp; qx[2] &gt; 0) ||
+      (qx[2] &gt; 0 &amp;&amp; qx[2] &lt; 1 &amp;&amp; qx[4] &lt; 2)
+    if (LogC) {
+      ex[which(ex &lt;= 0)] &lt;- NaN
+      exprs(gset) &lt;- log2(ex)
+    }
+    sml &lt;- paste(&quot;G&quot;, sml, sep = &quot;&quot;)
+    f1 &lt;- as.factor(sml)
+    gset$description2 &lt;- f1
+    design &lt;- model.matrix(~ description2 + 0, gset)
+    colnames(design) &lt;- levels(f1)
+    fit &lt;- lmFit(gset, design)
+    cont.matrix &lt;- makeContrasts(G1 - G0, levels = design)
+    fit2 &lt;- contrasts.fit(fit, cont.matrix)
+    fit2 &lt;- eBayes(fit2, 0.01)
+    tT &lt;- topTable(fit2, adjust = &quot;fdr&quot;, sort.by = &quot;B&quot;, number = 25000000000)
+    #### subset ####
+    ex2 &lt;- data.table(subset(tT, select = c(&quot;ID&quot;, &quot;logFC&quot;, &quot;P.Value&quot;, &quot;adj.P.Val&quot;)))
+    ex2$ID &lt;- as.character(ex2$ID)
+    #### annotate with gene names ####
+    plat &lt;- PlateAnnotInfo[GPLID == gpl, ][, !&quot;GPLID&quot;, with = FALSE]
+    if (nrow(plat) == 0) {
+      print(paste(&quot;There is no annotation information available for&quot;, gpl))
+    }
+    plat$ID &lt;- as.character(plat$ID)
+    plat &lt;- plat[!duplicated(plat$ID), ]
+    ex2 &lt;- merge(plat, ex2, by = &quot;ID&quot;)
+    ex2$ID &lt;- as.character(ex2$ID)
+    exraw &lt;- data.table(ex)
+    exraw$ID &lt;- as.character(rownames(ex))
+    #### annotate raw data with gene names ####
+    ex2 &lt;- merge(ex2, exraw, by = &quot;ID&quot;)
+    #### Generate Meta Data ####
+    Pdat &lt;- pData(gset)
+    #### Add Meta data ####
+    Pdat &lt;- as.data.table(Pdat)
+    return(list(Data = ex2, MetaData = Pdat))
+  }
+
+  if (Technology == &quot;RNAseq&quot;) {
+    ACC &lt;- paste(&quot;acc=&quot;, DS, sep = &quot;&quot;)
+    file &lt;- paste(&quot;file=&quot;, DS, &quot;_raw_exprs_GRCh38.p13_NCBI.tsv.gz&quot;, sep = &quot;&quot;)
+    comp &lt;- gsub(&quot; &quot;, &quot;&quot;, gsm)
+    comp &lt;- gsub(&quot;,&quot;, &quot;&quot;, comp)
+    gsms &lt;- paste0(comp)
+    #### Set up DEG names ####
+    urld &lt;- &quot;https://www.ncbi.nlm.nih.gov/geo/download/?format=file&amp;type=rnaseq_exprs&quot;
+    path &lt;- paste(urld, ACC, file, sep = &quot;&amp;&quot;)
+    tbl &lt;- as.matrix(data.table::fread(path, header = T, colClasses = &quot;integer&quot;), rownames = &quot;GeneID&quot;)
+    exraw &lt;- tbl
+    apath &lt;- paste(urld, &quot;type=rnaseq_exprs&quot;, &quot;file=Human.GRCh38.p13.annot.tsv.gz&quot;, sep = &quot;&amp;&quot;)
+    annot &lt;- tryCatch(data.table::fread(apath, header = T, quote = &quot;&quot;, stringsAsFactors = F, data.table = F),
+      error = function(e) NULL
+    )
+    ## FALLBACK (only change to the notes&#39; function): if NCBI serves a captcha page instead of the
+    ## annotation file, use NCBI&#39;s Homo_sapiens.gene_info (the same GeneID/Symbol/description source)
+    if (is.null(annot) || !all(c(&quot;GeneID&quot;, &quot;Symbol&quot;, &quot;Description&quot;) %in% names(annot))) {
+      annot &lt;- data.table::fread(&quot;https://ftp.ncbi.nlm.nih.gov/gene/DATA/GENE_INFO/Mammalia/Homo_sapiens.gene_info.gz&quot;,
+        header = T, quote = &quot;&quot;, stringsAsFactors = F, data.table = F
+      )
+      names(annot)[names(annot) == &quot;#tax_id&quot;] &lt;- &quot;tax_id&quot;
+      annot &lt;- annot[, c(&quot;GeneID&quot;, &quot;Symbol&quot;, &quot;description&quot;)]
+      names(annot)[3] &lt;- &quot;Description&quot;
+    }
+    rownames(annot) &lt;- annot$GeneID
+    sml &lt;- strsplit(gsms, split = &quot;&quot;)[[1]]
+    sel &lt;- which(sml != &quot;X&quot;)
+    sml &lt;- sml[sel]
+    tbl &lt;- tbl[, sel]
+    gs &lt;- factor(sml)
+    groups &lt;- make.names(c(&quot;Ctrl&quot;, &quot;Tx&quot;))
+    levels(gs) &lt;- groups
+    sample_info &lt;- data.frame(Group = gs, row.names = colnames(tbl))
+    keep &lt;- rowSums(tbl &gt;= 10) &gt;= min(table(gs))
+    tbl &lt;- tbl[keep, ]
+    ds &lt;- DESeqDataSetFromMatrix(countData = tbl, colData = sample_info, design = ~Group)
+    ds &lt;- DESeq(ds, test = &quot;Wald&quot;, sfType = &quot;poscount&quot;)
+    r &lt;- results(ds, contrast = c(&quot;Group&quot;, groups[2], groups[1]), alpha = 0.05, pAdjustMethod = &quot;fdr&quot;)
+    tT &lt;- r[order(r$padj)[1:length(r$padj)], ]
+    tT &lt;- merge(as.data.frame(tT), annot, by = 0, sort = F)
+    tT &lt;- subset(tT, select = c(&quot;GeneID&quot;, &quot;padj&quot;, &quot;pvalue&quot;, &quot;lfcSE&quot;, &quot;stat&quot;, &quot;log2FoldChange&quot;, &quot;baseMean&quot;, &quot;Symbol&quot;, &quot;Description&quot;))
+    #### subset ####
+    ex2 &lt;- data.table(subset(tT, select = c(&quot;GeneID&quot;, &quot;Symbol&quot;, &quot;Description&quot;, &quot;log2FoldChange&quot;, &quot;pvalue&quot;, &quot;padj&quot;)))
+    #### Adjust column names ####
+    setnames(ex2, c(&quot;GeneID&quot;, &quot;Symbol&quot;, &quot;Description&quot;), c(&quot;ENTREZID&quot;, &quot;SYMBOL&quot;, &quot;GENENAME&quot;))
+    #### Get Raw data ####
+    GeneID &lt;- as.integer(rownames(exraw))
+    exraw &lt;- as.data.table(exraw)
+    #### Update column names ####
+    exraw$ENTREZID &lt;- GeneID
+    #### merge FC and raw data together ####
+    mer &lt;- merge(ex2, exraw, by = &quot;ENTREZID&quot;)
+    return(mer)
+  }
+}</code></pre>
+<pre class="r"><code>config_path &lt;- &quot;repoquet_public_example/repository_config.R&quot;
+cfg &lt;- load_repository_config(config_path)
+temp_dir &lt;- file.path(cfg$FormattedDBPath, &quot;duckdb_temp&quot;)
+dir.create(temp_dir, recursive = TRUE, showWarnings = FALSE)
+
+con &lt;- open_duckdb(
+    FormattedDBPath = cfg$FormattedDBPath,
+    DBName = cfg$DBName,
+    TempDirPath = temp_dir,
+    GB = cfg$DuckDB_GB,
+    ReadOnly = TRUE
+)
+
+all_tables &lt;- DBI::dbListTables(con)
+head(sort(all_tables), 5)</code></pre>
+<pre><code>## [1] &quot;CLINVAR_GeneSpecificSummary&quot; &quot;CLINVAR_VariantSummary&quot;     
+## [3] &quot;MIMICIII_DEMO_ADMISSIONS&quot;    &quot;MIMICIII_DEMO_CALLOUT&quot;      
+## [5] &quot;MIMICIII_DEMO_CAREGIVERS&quot;</code></pre>
+<div id="mixed-effects-gee-gam-adjustment" class="section level4">
+<h4>1. Mixed effects, GEE, GAM adjustment</h4>
+<p>Repeated measures table: UCI Parkinsons telemonitoring (42 patients,
+repeated voice recordings over time, motor UPDRS outcome, age/sex per
+patient).</p>
+<pre class="r"><code># q1_candidates &lt;- grep(&quot;PARKINSON|TELEMONITOR&quot;, all_tables,
+#                       value = TRUE, ignore.case = TRUE)
+# q1_candidates
+# TABLE_NAME &lt;- q1_candidates[1] # selected repeated-measures data
+# DBI::dbGetQuery(con, paste(&quot;DESCRIBE&quot;, TABLE_NAME))
+# 
+# dat &lt;- DBI::dbReadTable(con, TABLE_NAME)
+# str(dat)
+# names(dat) &lt;- tolower(gsub(&quot;[^A-Za-z0-9]+&quot;, &quot;_&quot;, names(dat)))
+# names(dat)
+# pick &lt;- function(pattern) {
+#   hit &lt;- grep(pattern, names(dat), value = TRUE)[1]
+#   stopifnot(!is.na(hit)); hit
+# }
+# 
+# long.df &lt;- data.frame(
+#   patient   = factor(dat[[pick(&quot;^subject|^patient|_id$|^id_&quot;)]]),
+#   time      = as.numeric(dat[[pick(&quot;test_time|time&quot;)]]),
+#   outcome   = as.numeric(dat[[pick(&quot;motor_updrs|updrs&quot;)]]),
+#   age       = as.numeric(dat[[pick(&quot;^age&quot;)]]),
+#   treatment = factor(dat[[pick(&quot;^sex|gender&quot;)]])
+# )
+# long.df &lt;- long.df[complete.cases(long.df), ]
+# dim(long.df); length(unique(long.df$patient)); summary(long.df$outcome)</code></pre>
+</div>
 
 
 

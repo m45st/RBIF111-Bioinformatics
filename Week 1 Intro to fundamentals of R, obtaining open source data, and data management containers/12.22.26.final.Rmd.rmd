@@ -195,7 +195,7 @@ long.df <- data.frame(
   treatment = factor(dat[[pick("^sex|gender")]])
 )
 long.df <- long.df[complete.cases(long.df), ]
-dim(long.df); length(unique(long.df$patient)); summary(long.df$outcome)
+dim(long.df)
 ```
 
 ## 1a. Linear mixed-effects model
@@ -276,7 +276,7 @@ age, sex (DEMO) and BMI (BMX). Real confounding, real missingness.
 
 ```{r q2-data}
 
-demo_table
+#demo_table
 class(demo); str(demo)
 grep("DEMO", all_tables, value=TRUE, ignore.case=TRUE)
 
