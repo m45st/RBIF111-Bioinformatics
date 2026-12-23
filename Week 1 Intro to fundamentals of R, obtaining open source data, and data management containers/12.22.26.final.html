@@ -1151,30 +1151,26 @@ pop.params</code></pre>
 ## 5  0.29914925 -0.29194669
 ## 6  0.17872359  0.12714780
 ## 3  0.80901663  0.12098230</code></pre>
-<p>Population estimates: <span class="math inline">\(A_1\)</span> =
-2.78, <span class="math inline">\(A_2\)</span> = 0.66 mg/L, fast rate
-<span class="math inline">\(e^{0.94}\)</span> = 2.55/hr (distribution
-phase), slow rate <span class="math inline">\(e^{-1.02}\)</span> =
-0.36/hr (elimination, half-life ≈ 1.9 hr). Between-subject SDs are 0.54
-(<span class="math inline">\(A_1\)</span>) and 0.19 (<span class="math inline">\(A_2\)</span>); the BLUP table shows each subject’s
-deviation — e.g. subject 3 starts ~0.81 mg/L above the population <span class="math inline">\(A_1\)</span>, subject 1 ~0.69 below — shrunk
+<p><span class="math inline">\(A_1\)</span> = 2.78, <span class="math inline">\(A_2\)</span> = 0.66 mg/L, as population estimates
+suggest fast rate <span class="math inline">\(e^{0.94}\)</span> =
+2.55/hr (distribution phase), slow rate <span class="math inline">\(e^{-1.02}\)</span> = 0.36/hr (elimination,
+half-life ≈ 1.9 hr). the BLUP table shows each subject’s deviation —
+e.g. subject 3 starts ~0.81 mg/L above the population <span class="math inline">\(A_1\)</span>, subject 1 ~0.69 below — shrunk
 toward zero relative to fitting each subject alone, as empirical-Bayes
 estimates should be.</p>
 </div>
-<div id="b.-additive-vs-proportional-residual-error" class="section level2">
-<h2>4b. Additive vs proportional residual error</h2>
+<div id="b.-additive-vs-proportional-residual-error" class="section level4">
+<h4>4b. Additive vs proportional residual error</h4>
 <pre class="r"><code>pk.nlme.prop &lt;- update(pk.nlme, weights = varPower(form = ~ fitted(.)))
 c(AIC.additive = AIC(pk.nlme), AIC.proportional = AIC(pk.nlme.prop))</code></pre>
 <pre><code>##     AIC.additive AIC.proportional 
 ##        -95.48084       -145.97129</code></pre>
-<p>Proportional error wins decisively: AIC <strong>−146.0 vs
-−95.5</strong>. Additive error assumes measurement noise has the same SD
-at 2.5 mg/L as at 0.05 mg/L; proportional error assumes SD scales with
-the response (constant coefficient of variation). The data strongly
-prefer the latter — early high concentrations vary in absolute terms far
-more than late low ones, which is typical of assay error and of
-log-normal biological variation. Choosing wrongly would overweight the
-noisy early points and distort the fast-phase rate estimate.</p>
+<p>the proportional error fit a lot better since it produced a much
+smaller AIC. value of -145.97 VS -95.48 for additive error model. The
+proportional error model does not keep the noise constant, hence ensure
+magnitude of the error scales linearly. early high concentrations vary
+in absolute terms far more than late low ones, which is typical of assay
+error and of log-normal biological variation.</p>
 </div>
 </div>
 

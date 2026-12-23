@@ -9,7 +9,7 @@ output: html_document
 knitr::opts_chunk$set(echo = T, message = F, warning = F)
 ```
 
-
+github: https://github.com/m45st/RBIF111-Bioinformatics/blob/main/Week%201%20Intro%20to%20fundamentals%20of%20R%2C%20obtaining%20open%20source%20data%2C%20and%20data%20management%20containers/12.22.26.final.Rmd
 Functions and packages
 
 ```{r}
@@ -537,5 +537,8 @@ the proportional error fit a lot better  since it produced a much smaller AIC. v
 -95.48 for additive error model.
 The proportional error model does not keep the noise constant, hence ensure magnitude of the error scales linearly. early
 high concentrations vary in absolute terms far more than late low ones, which is typical of assay error and of log-normal biological variation.
+
+
+github: https://github.com/m45st/RBIF111-Bioinformatics/blob/main/Week%201%20Intro%20to%20fundamentals%20of%20R%2C%20obtaining%20open%20source%20data%2C%20and%20data%20management%20containers/12.22.26.final.Rmd
 
 
