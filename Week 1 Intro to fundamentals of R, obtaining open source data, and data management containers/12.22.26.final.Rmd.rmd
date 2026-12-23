@@ -1,0 +1,551 @@
+---
+title: "RBIF 111 Week 8 Problems — Solutions"
+author: "Martin Djamongue"
+date: "2026-12-22"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    code_folding: show
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+
+Functions and packages
+
+```{r}
+library(repoquet)
+library(DBI)
+library(duckdb)
+library(ggplot2)
+
+GEODataDownload <- function(DS, gpl, gsm, PlateAnnotInfo, GenerateMetaData, Technology) {
+  library(DESeq2)
+  library(limma)
+  library(data.table)
+  if (Technology == "Array") {
+    gset <- getGEO(DS)
+    if (length(gset) > 1) idx <- grep(gpl, attr(gset, "names")) else idx <- 1
+    gset <- gset[[idx]]
+    fvarLabels(gset) <- make.names(fvarLabels(gset))
+    comp <- gsub(" ", "", gsm)
+    comp <- gsub(",", "", comp)
+    gsms <- paste0(comp)
+    #### Set up raw names ####
+    sml <- c()
+    for (i in 1:nchar(gsms)) {
+      sml[i] <- substr(gsms, i, i)
+    }
+    ex <- exprs(gset)
+    qx <- as.numeric(quantile(ex, c(0., 0.25, 0.5, 0.75, 0.99, 1.0), na.rm = T))
+    LogC <- (qx[5] > 100) ||
+      (qx[6] - qx[1] > 50 && qx[2] > 0) ||
+      (qx[2] > 0 && qx[2] < 1 && qx[4] < 2)
+    if (LogC) {
+      ex[which(ex <= 0)] <- NaN
+      exprs(gset) <- log2(ex)
+    }
+    sml <- paste("G", sml, sep = "")
+    f1 <- as.factor(sml)
+    gset$description2 <- f1
+    design <- model.matrix(~ description2 + 0, gset)
+    colnames(design) <- levels(f1)
+    fit <- lmFit(gset, design)
+    cont.matrix <- makeContrasts(G1 - G0, levels = design)
+    fit2 <- contrasts.fit(fit, cont.matrix)
+    fit2 <- eBayes(fit2, 0.01)
+    tT <- topTable(fit2, adjust = "fdr", sort.by = "B", number = 25000000000)
+    #### subset ####
+    ex2 <- data.table(subset(tT, select = c("ID", "logFC", "P.Value", "adj.P.Val")))
+    ex2$ID <- as.character(ex2$ID)
+    #### annotate with gene names ####
+    plat <- PlateAnnotInfo[GPLID == gpl, ][, !"GPLID", with = FALSE]
+    if (nrow(plat) == 0) {
+      print(paste("There is no annotation information available for", gpl))
+    }
+    plat$ID <- as.character(plat$ID)
+    plat <- plat[!duplicated(plat$ID), ]
+    ex2 <- merge(plat, ex2, by = "ID")
+    ex2$ID <- as.character(ex2$ID)
+    exraw <- data.table(ex)
+    exraw$ID <- as.character(rownames(ex))
+    #### annotate raw data with gene names ####
+    ex2 <- merge(ex2, exraw, by = "ID")
+    #### Generate Meta Data ####
+    Pdat <- pData(gset)
+    #### Add Meta data ####
+    Pdat <- as.data.table(Pdat)
+    return(list(Data = ex2, MetaData = Pdat))
+  }
+
+  if (Technology == "RNAseq") {
+    ACC <- paste("acc=", DS, sep = "")
+    file <- paste("file=", DS, "_raw_exprs_GRCh38.p13_NCBI.tsv.gz", sep = "")
+    comp <- gsub(" ", "", gsm)
+    comp <- gsub(",", "", comp)
+    gsms <- paste0(comp)
+    #### Set up DEG names ####
+    urld <- "https://www.ncbi.nlm.nih.gov/geo/download/?format=file&type=rnaseq_exprs"
+    path <- paste(urld, ACC, file, sep = "&")
+    tbl <- as.matrix(data.table::fread(path, header = T, colClasses = "integer"), rownames = "GeneID")
+    exraw <- tbl
+    apath <- paste(urld, "type=rnaseq_exprs", "file=Human.GRCh38.p13.annot.tsv.gz", sep = "&")
+    annot <- tryCatch(data.table::fread(apath, header = T, quote = "", stringsAsFactors = F, data.table = F),
+      error = function(e) NULL
+    )
+    ## FALLBACK (only change to the notes' function): if NCBI serves a captcha page instead of the
+    ## annotation file, use NCBI's Homo_sapiens.gene_info (the same GeneID/Symbol/description source)
+    if (is.null(annot) || !all(c("GeneID", "Symbol", "Description") %in% names(annot))) {
+      annot <- data.table::fread("https://ftp.ncbi.nlm.nih.gov/gene/DATA/GENE_INFO/Mammalia/Homo_sapiens.gene_info.gz",
+        header = T, quote = "", stringsAsFactors = F, data.table = F
+      )
+      names(annot)[names(annot) == "#tax_id"] <- "tax_id"
+      annot <- annot[, c("GeneID", "Symbol", "description")]
+      names(annot)[3] <- "Description"
+    }
+    rownames(annot) <- annot$GeneID
+    sml <- strsplit(gsms, split = "")[[1]]
+    sel <- which(sml != "X")
+    sml <- sml[sel]
+    tbl <- tbl[, sel]
+    gs <- factor(sml)
+    groups <- make.names(c("Ctrl", "Tx"))
+    levels(gs) <- groups
+    sample_info <- data.frame(Group = gs, row.names = colnames(tbl))
+    keep <- rowSums(tbl >= 10) >= min(table(gs))
+    tbl <- tbl[keep, ]
+    ds <- DESeqDataSetFromMatrix(countData = tbl, colData = sample_info, design = ~Group)
+    ds <- DESeq(ds, test = "Wald", sfType = "poscount")
+    r <- results(ds, contrast = c("Group", groups[2], groups[1]), alpha = 0.05, pAdjustMethod = "fdr")
+    tT <- r[order(r$padj)[1:length(r$padj)], ]
+    tT <- merge(as.data.frame(tT), annot, by = 0, sort = F)
+    tT <- subset(tT, select = c("GeneID", "padj", "pvalue", "lfcSE", "stat", "log2FoldChange", "baseMean", "Symbol", "Description"))
+    #### subset ####
+    ex2 <- data.table(subset(tT, select = c("GeneID", "Symbol", "Description", "log2FoldChange", "pvalue", "padj")))
+    #### Adjust column names ####
+    setnames(ex2, c("GeneID", "Symbol", "Description"), c("ENTREZID", "SYMBOL", "GENENAME"))
+    #### Get Raw data ####
+    GeneID <- as.integer(rownames(exraw))
+    exraw <- as.data.table(exraw)
+    #### Update column names ####
+    exraw$ENTREZID <- GeneID
+    #### merge FC and raw data together ####
+    mer <- merge(ex2, exraw, by = "ENTREZID")
+    return(mer)
+  }
+}
+```
+
+
+```{r repo-setup}
+
+
+config_path <- "repoquet_public_example/repository_config.R"
+cfg <- load_repository_config(config_path)
+temp_dir <- file.path(cfg$FormattedDBPath, "duckdb_temp")
+dir.create(temp_dir, recursive = TRUE, showWarnings = FALSE)
+
+con <- open_duckdb(
+    FormattedDBPath = cfg$FormattedDBPath,
+    DBName = cfg$DBName,
+    TempDirPath = temp_dir,
+    GB = cfg$DuckDB_GB,
+    ReadOnly = TRUE
+)
+
+all_tables <- DBI::dbListTables(con)
+head(sort(all_tables), 5)
+```
+
+# Question 1 — Mixed effects, GEE, GAM adjustment
+
+Repeated measures table: UCI Parkinsons telemonitoring (42 patients,
+repeated voice recordings over time, motor UPDRS outcome, age/sex per
+patient). Selected from the repository exactly as in Week 1 Part 3, with
+`DESCRIBE` to confirm structure before proceeding.
+
+```{r q1-data}
+q1_candidates <- grep("PARKINSON|TELEMONITOR", all_tables,
+                      value = TRUE, ignore.case = TRUE)
+q1_candidates
+
+TABLE_NAME <- q1_candidates[2]
+DBI::dbGetQuery(con, paste("DESCRIBE", TABLE_NAME))
+dat <- DBI::dbReadTable(con, TABLE_NAME)
+str(dat)
+names(dat) <- tolower(gsub("[^A-Za-z0-9]+", "_", names(dat)))
+names(dat)
+
+```
+
+```{r q1-prep}
+ # Map repository columns to analysis variables (patterns tolerate naming variants)
+ pick <- function(pattern) {
+   hit <- grep(pattern, names(dat), value = TRUE)[1]
+   stopifnot(!is.na(hit)); hit
+}
+long.df <- data.frame(
+  patient   = factor(dat[[pick("^subject|^patient|_id$|^id_")]]),
+  time      = as.numeric(dat[[pick("test_time|time")]]),
+  outcome   = as.numeric(dat[[pick("motor_updrs|updrs")]]),
+  age       = as.numeric(dat[[pick("^age")]]),
+  treatment = factor(dat[[pick("^sex|gender")]])
+)
+long.df <- long.df[complete.cases(long.df), ]
+dim(long.df); length(unique(long.df$patient)); summary(long.df$outcome)
+```
+
+## 1a. Linear mixed-effects model
+
+```{r q1a}
+library(lme4)
+lme.fit <- lmer(outcome ~ time * treatment + (1|patient), data=long.df)
+summary(lme.fit)
+
+# Does a random slope earn its keep?
+lme.rs <- lmer(outcome ~ time * treatment + (1 + time|patient), data=long.df)
+c(AIC.random.intercept = AIC(lme.fit), AIC.random.slope = AIC(lme.rs))
+```
+
+Read the fit as: `time` = average UPDRS change per day in the reference
+sex; `time:treatment` = how that slope differs by sex; random-intercept SD
+= between-patient variability in baseline severity; residual SD =
+within-patient fluctuation. Keep the random slope only if its AIC is
+lower; otherwise the random-intercept model is the supported one.
+
+## 1b. GEE and population-averaged vs subject-specific effects
+
+```{r q1b}
+library(gee)
+long.df$patient.num <- as.numeric(long.df$patient)
+long.df.sorted <- long.df[order(long.df$patient.num, long.df$time),]
+gee.fit <- gee(outcome ~ time * treatment,
+               id=patient.num,
+               data=long.df.sorted,
+               corstr="exchangeable")
+summary(gee.fit)$coefficients
+```
+
+Compare the GEE coefficients with `fixef(lme.fit)`: with an identity link
+they should be close, differing mainly in standard errors (GEE robust
+sandwich SEs stay valid even if the exchangeable working correlation is
+wrong). The interpretations differ regardless. The mixed-model
+coefficient is **subject-specific**: the slope difference for a *given*
+patient, holding their random intercept (personal baseline severity)
+fixed. The GEE coefficient is **population-averaged**: the difference in
+*average* UPDRS trajectory between the two sex groups in the population,
+averaging over between-patient heterogeneity. For nonlinear links (e.g.
+logistic) the two generally differ numerically too, because averaging a
+nonlinear function over random effects changes the coefficient scale.
+
+## 1c. Linear vs GAM covariate adjustment
+
+One observation per patient (first recording): outcome vs sex, adjusting
+for age linearly vs with a GAM smooth.
+
+```{r q1c}
+library(mgcv)
+adj.df <- long.df[!duplicated(long.df$patient), ]
+lm.adj  <- lm(outcome ~ age + treatment, data=adj.df)
+gam.adj <- gam(outcome ~ s(age) + treatment, data=adj.df, method="REML")
+summary(lm.adj)$coefficients
+summary(gam.adj)$p.table
+summary(gam.adj)$s.table
+c(AIC.linear = AIC(lm.adj), AIC.GAM = AIC(gam.adj))
+plot(gam.adj, select=1, shade=TRUE, shade.col="lightblue",
+     xlab="Age", ylab="Smooth effect of age f(age)",
+     main="GAM: smooth age adjustment")
+abline(h=0, lty=2, col="gray")
+```
+
+Decision rule from the Notes: edf ≈ 1 (and no AIC improvement) means the
+age effect is linear and the smooth is not warranted — report the linear
+adjustment; edf clearly > 1 with lower AIC means keep the smooth. Compare
+the `treatment` coefficient between the two fits: if it barely moves,
+linear adjustment was adequate; a large move signals residual confounding
+under the linear model.
+
+# Question 2 — Causal inference and missing data
+
+NHANES tables from the repository, joined on `SEQN`: exposure = current
+smoking (SMQ), outcome = systolic blood pressure (BPX), confounders =
+age, sex (DEMO) and BMI (BMX). Real confounding, real missingness.
+
+```{r q2-data}
+
+demo_table
+class(demo); str(demo)
+grep("DEMO", all_tables, value=TRUE, ignore.case=TRUE)
+
+
+
+find_table <- function(pattern) {
+  hit <- sort(grep(pattern, all_tables, value = TRUE, ignore.case = TRUE))
+  stopifnot(length(hit) > 0); hit
+}
+demo_table <- find_table("DEMO")[1]
+# cycle token from the DEMO name (e.g. 2017_2018 or J), so BPX/BMX/SMQ
+# come from the same NHANES cycle and SEQN joins line up
+cycle <- regmatches(demo_table, regexpr("[0-9]{4}.*", demo_table))
+if (length(cycle) == 0) cycle <- sub(".*DEMO[_ ]?", "", demo_table, ignore.case = TRUE)
+same_cycle <- function(pattern) {
+  hit <- find_table(pattern)
+  same <- hit[grepl(cycle, hit, fixed = TRUE)]
+  if (length(same) > 0) same[1] else hit[1]  # fall back if cycle naming differs
+}
+demo <- DBI::dbReadTable(con, demo_table)
+bpx  <- DBI::dbReadTable(con, same_cycle("BPX"))
+bmx  <- DBI::dbReadTable(con, same_cycle("BMX"))
+smq  <- DBI::dbReadTable(con, same_cycle("SMQ"))
+c(DEMO = demo_table, BPX = same_cycle("BPX"),
+  BMX = same_cycle("BMX"), SMQ = same_cycle("SMQ"))
+names(demo); names(bpx); names(smq)
+```
+
+```{r q2-prep}
+get_col <- function(df, pattern) {
+  hit <- grep(pattern, names(df), value = TRUE, ignore.case = TRUE)[1]
+  stopifnot(!is.na(hit)); df[[hit]]
+}
+nh <- data.frame(
+  seqn  = get_col(demo, "^SEQN$"),
+  age   = as.numeric(get_col(demo, "RIDAGEYR|^AGE")),
+  sex   = as.numeric(get_col(demo, "RIAGENDR|GENDER|^SEX")),
+  sbp   = as.numeric(get_col(bpx,  "BPXSY1|SYSTOLIC|^SBP"))[
+            match(get_col(demo, "^SEQN$"), get_col(bpx, "^SEQN$"))],
+  bmi   = as.numeric(get_col(bmx,  "BMXBMI|^BMI"))[
+            match(get_col(demo, "^SEQN$"), get_col(bmx, "^SEQN$"))],
+  ever  = as.numeric(get_col(smq,  "^SMQ020$"))[
+            match(get_col(demo, "^SEQN$"), get_col(smq, "^SEQN$"))],
+  smoke = as.numeric(get_col(smq,  "^SMQ040$"))[
+            match(get_col(demo, "^SEQN$"), get_col(smq, "^SEQN$"))]
+)
+nh <- nh[!is.na(nh$age) & nh$age >= 20, ]
+# current smoker: SMQ040 1/2; non-current: SMQ040 3 (former) or SMQ020 2 (never)
+nh$treat <- ifelse(nh$smoke %in% c(1, 2), 1L,
+            ifelse(nh$smoke == 3 | nh$ever == 2, 0L, NA_integer_))
+nh$sex <- as.integer(nh$sex == 1)
+colSums(is.na(nh)); dim(nh); table(nh$treat)
+ps.df <- na.omit(nh[, c("treat", "sex", "age", "bmi", "sbp")])
+names(ps.df)[names(ps.df) == "sbp"] <- "d2r"  # outcome, Notes naming
+dim(ps.df)
+```
+
+## 2a. Naive vs propensity-adjusted estimates
+
+```{r q2a}
+library(MatchIt)
+# Naive: ignores confounding
+summary(lm(d2r ~ treat, data=ps.df))$coefficients
+
+# Propensity score matching (Notes chunk 10-11 structure)
+ps.model <- glm(treat ~ sex + age + bmi, data=ps.df, family="binomial")
+ps.df$propensity.score <- predict(ps.model, type="response")
+match.out <- matchit(treat ~ sex + age + bmi, data=ps.df,
+                     method="nearest", ratio=1)
+summary(match.out)
+matched.df <- match.data(match.out)
+t.test(d2r ~ treat, data=matched.df)
+
+# Inverse probability weighting (Notes chunk 12)
+library(WeightIt)
+ipw.out <- weightit(treat ~ sex + age + bmi, data=ps.df,
+                    method="ps", estimand="ATE")
+ps.df$ipw.weight <- ipw.out$weights
+summary(lm(d2r ~ treat, data=ps.df, weights=ipw.weight))$coefficients
+range(ps.df$ipw.weight)
+```
+
+Interpretation: the naive coefficient mixes any smoking effect with the
+age/BMI/sex differences between smokers and non-smokers. Matching and IPW
+remove the *measured* part of that confounding (matching by discarding
+unmatched units, IPW by reweighting; check the weight range for positivity
+problems). If adjusted estimates move toward zero relative to naive, the
+crude association was largely confounding; agreement between matching and
+IPW strengthens that reading. Neither adjusts for unmeasured confounders
+(diet, medication, socioeconomic factors).
+
+## 2b. Complete-case vs multiple imputation
+
+Same relationship on all adults, keeping real missingness in SBP/BMI/smoking.
+
+```{r q2b}
+library(mice)
+mi.df <- data.frame(bt=nh$treat, sex=nh$sex, age=nh$age,
+                    bmi=nh$bmi, d2r=nh$sbp)
+colSums(is.na(mi.df)); sum(complete.cases(mi.df))
+
+# Complete-case analysis
+summary(lm(d2r ~ bt + sex + age + bmi, data=mi.df))$coefficients
+
+# Multiple imputation (Notes chunk 15 structure)
+imp <- mice(mi.df, m=20, method="pmm", seed=100, printFlag=FALSE)
+summary(pool(with(imp, lm(d2r ~ bt + sex + age + bmi))))
+```
+
+Framed as the Notes frame ITT vs per-protocol: complete-case analysis is
+the per-protocol analogue — only participants who "complied" with full
+measurement, a selected subset if missingness relates to health status.
+MI is the ITT analogue — every participant retained, missing values
+imputed under missing-at-random from observed data, SEs pooled by Rubin's
+rules. **Report the MI estimate as primary**, complete-case as sensitivity,
+for the same reason ITT is primary in trials: it preserves the full cohort
+and original comparison.
+
+# Question 3 — Classifier performance and meta-analysis across GEO datasets
+
+Two independent breast-cancer series, same platform (GPL96) and same
+question — ER status: **GSE7390** (198 tumours, 134 ER+/64 ER−) and
+**GSE3494** (247 tumours with known ER, 213 ER+/34 ER−).
+
+```{r q3-download}
+# GEODataDownload("GSE7390", ...); GEODataDownload("GSE3494", ...)
+library(GEOquery)
+gse <- getGEO("GSE7390")[[1]]
+metadata <- pData(gse)
+expr <- exprs(gse)
+er <- as.numeric(metadata$`er:ch1`)
+
+gse2 <- getGEO("GSE3494")[[1]]
+metadata2 <- pData(gse2)
+expr2 <- exprs(gse2)
+# Find ER status wherever GEOquery put it: a parsed er*:ch1 column, or
+# "ER status: positive/negative" text in a characteristics/description column.
+# (grep("er", names(metadata2)) alone matches "characteristics_ch1" first.)
+er2 <- rep(NA_integer_, nrow(metadata2))
+for (nm in names(metadata2)) {
+  v <- as.character(metadata2[[nm]])
+  if (grepl("^(er|estrogen)", nm, ignore.case=TRUE) &&
+      any(grepl("positive|negative", v, ignore.case=TRUE))) {
+    er2 <- ifelse(grepl("positive", v, ignore.case=TRUE), 1L,
+           ifelse(grepl("negative", v, ignore.case=TRUE), 0L, NA_integer_))
+    break
+  }
+  if (any(grepl("er[^:]{0,20}:\\s*(positive|negative)", v, ignore.case=TRUE))) {
+    er2 <- ifelse(grepl("er[^:]{0,20}:\\s*positive", v, ignore.case=TRUE), 1L,
+           ifelse(grepl("er[^:]{0,20}:\\s*negative", v, ignore.case=TRUE),
+                  0L, NA_integer_))
+    break
+  }
+}
+stopifnot(sum(er2 == 1, na.rm=TRUE) > 10, sum(er2 == 0, na.rm=TRUE) > 10)
+keep <- !is.na(er2); expr2 <- expr2[, keep]; er2 <- er2[keep]
+stopifnot(length(er) == ncol(expr), length(er2) == ncol(expr2))
+```
+
+
+## 3a. ROC classifier per dataset
+
+Single-gene classifier following Notes chunk 17–19: ESR1 probe
+`205225_at`, the strongest ER-associated probe in GSE7390, applied
+unchanged to GSE3494.
+
+```{r q3a}
+library(pROC)
+g <- "205225_at"
+dim(expr); table(er); dim(expr2); table(er2)
+roc1 <- roc(er, expr[g, ], quiet=TRUE)
+roc2 <- roc(er2, expr2[g, ], quiet=TRUE)
+c(AUC.GSE7390 = as.numeric(auc(roc1)), AUC.GSE3494 = as.numeric(auc(roc2)))
+plot(roc1, col="steelblue", lwd=2, main="ESR1 (205225_at) predicting ER status")
+lines(roc2, col="tomato", lwd=2)
+abline(a=0, b=1, lty=2, col="gray")
+legend("bottomright",
+       legend=c(paste0("GSE7390 (AUC=", round(auc(roc1),3),")"),
+                paste0("GSE3494 (AUC=", round(auc(roc2),3),")")),
+       col=c("steelblue","tomato"), lwd=2)
+coords(roc1, "best", best.method="youden")
+coords(roc2, "best", best.method="youden")
+```
+
+AUC is **0.904** in GSE7390 and **0.916** in the independent GSE3494 — the
+single ESR1 probe generalises. Youden-optimal thresholds give
+sensitivity/specificity ≈ 0.90/0.86 (GSE7390) and 0.89/0.88 (GSE3494),
+but the threshold *values* differ (10.94 vs 8.19) because the two series
+were normalised on different scales: the ranking (AUC) transports, the
+raw cut-point does not, and would need recalibration per cohort.
+
+## 3b. Random-effects meta-analysis of ESR1
+
+Effect size per dataset: standardised mean difference (Hedges' g) of
+ESR1 expression, ER+ vs ER−; pooled by REML (Notes chunks 20–22).
+
+```{r q3b}
+library(metafor)
+smd <- function(x, y) escalc(measure="SMD",
+  m1i=mean(x[y==1]), sd1i=sd(x[y==1]), n1i=sum(y==1),
+  m2i=mean(x[y==0]), sd2i=sd(x[y==0]), n2i=sum(y==0))
+study.df <- rbind(smd(expr[g, ], er), smd(expr2[g, ], er2))
+study.df$study <- c("GSE7390", "GSE3494")
+study.df[, c("study", "yi", "vi")]
+meta.re <- rma.uni(yi=yi, sei=sqrt(vi), data=study.df, method="REML")
+summary(meta.re)
+forest(meta.re, slab=study.df$study,
+       xlab="Standardised mean difference (ER+ vs ER-)",
+       main="ESR1 meta-analysis across two breast-cancer series",
+       header=TRUE)
+```
+
+Pooled SMD = **2.24** (95% CI 1.96–2.51, p < 0.0001): ER+ tumours express
+ESR1 over two pooled SDs higher than ER− tumours. Heterogeneity is nil
+(τ² = 0, I² = 0%, Q p = 0.62) — the two cohorts estimate the same effect
+(2.18 and 2.32). With only k = 2 studies τ² is poorly estimated, so
+"I² = 0" means no *detected* heterogeneity, not proven homogeneity.
+
+The classifier and meta-analysis tell a consistent story: a very large,
+reproducible ESR1–ER association (SMD ≈ 2.2) is exactly what produces
+AUC ≈ 0.91 in both cohorts. ESR1 is not a marginal marker that happened
+to classify well in one series; the effect size, its precision, and its
+cross-cohort stability all line up.
+
+# Question 4 — Nonlinear mixed-effects model of a real PK relationship
+
+Real data: intravenous indomethacin in 6 subjects, plasma concentration at
+11 time points each (`Indometh`, nlme). The decay is biexponential
+(two-compartment): $C(t) = A_1 e^{-e^{lrc_1} t} + A_2 e^{-e^{lrc_2} t}$,
+with subject-specific $A_1, A_2$ (Notes Part 2 structure).
+
+```{r q4a}
+library(nlme)
+data(Indometh)
+dim(Indometh); length(unique(Indometh$Subject))
+pk.nlme <- nlme(conc ~ SSbiexp(time, A1, lrc1, A2, lrc2),
+                data   = Indometh,
+                fixed  = A1 + lrc1 + A2 + lrc2 ~ 1,
+                random = A1 + A2 ~ 1 | Subject,
+                start  = c(A1=2, lrc1=0.5, A2=0.5, lrc2=-1.5))
+summary(pk.nlme)
+pop.params <- fixed.effects(pk.nlme)
+pop.params
+c(fast.rate = exp(pop.params["lrc1"]), slow.rate = exp(pop.params["lrc2"]))
+VarCorr(pk.nlme)
+ranef(pk.nlme)   # individual (BLUP) deviations per subject
+```
+
+Population estimates: $A_1$ = 2.78, $A_2$ = 0.66 mg/L, fast rate
+$e^{0.94}$ = 2.55/hr (distribution phase), slow rate $e^{-1.02}$ =
+0.36/hr (elimination, half-life ≈ 1.9 hr). Between-subject SDs are 0.54
+($A_1$) and 0.19 ($A_2$); the BLUP table shows each subject's deviation —
+e.g. subject 3 starts ~0.81 mg/L above the population $A_1$, subject 1
+~0.69 below — shrunk toward zero relative to fitting each subject alone,
+as empirical-Bayes estimates should be.
+
+## 4b. Additive vs proportional residual error
+
+```{r q4b}
+pk.nlme.prop <- update(pk.nlme, weights = varPower(form = ~ fitted(.)))
+c(AIC.additive = AIC(pk.nlme), AIC.proportional = AIC(pk.nlme.prop))
+```
+
+Proportional error wins decisively: AIC **−146.0 vs −95.5**. Additive
+error assumes measurement noise has the same SD at 2.5 mg/L as at
+0.05 mg/L; proportional error assumes SD scales with the response (constant
+coefficient of variation). The data strongly prefer the latter — early
+high concentrations vary in absolute terms far more than late low ones,
+which is typical of assay error and of log-normal biological variation.
+Choosing wrongly would overweight the noisy early points and distort the
+fast-phase rate estimate.
+
