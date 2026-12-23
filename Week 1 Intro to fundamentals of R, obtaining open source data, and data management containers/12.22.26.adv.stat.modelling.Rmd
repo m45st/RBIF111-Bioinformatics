@@ -1,0 +1,12 @@
+---
+title: "12.22.26.adv.stat.modelling"
+author: "Martin Djamongue"
+date: "2026-12-23"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = T, message = F, warning = F)
+```
+
+

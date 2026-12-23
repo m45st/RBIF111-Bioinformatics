@@ -8,7 +8,7 @@ output: html_document
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
 ```
-
+github: https://github.com/m45st/RBIF111-Bioinformatics/blob/main/Week%206%20Resampling/12.08.2026.Resampling.md.Rmd
 
 data setup
 ```{r}
@@ -404,9 +404,13 @@ The plot clearly shows that raw p-values are not significant as they are all abo
 
 ```{r}
 tx <- metadata$tx
+
+#H0: average expression of the gene is same in the treatment and control samples
+#H1: average expression of the gene is different in the treatment and control samples
+
 p.mwu <- sapply(1:nrow(expr), function(i) {
   wilcox.test(expr[i, tx], expr[i, !tx])$p.value
-})
+}) 
 names(p.mwu) <- rownames(expr)
 fc.adhoc <- rowMeans(expr[, tx]) / rowMeans(expr[, !tx]) # treatment / control
 ok.m <- !is.na(p.mwu)
@@ -427,13 +431,17 @@ c(
   limma.Bonf = sum(p.adjust(tbl$P.Value, "bonferroni") < 0.05)
 )
 
-> range(fc.adhoc)
-#[1] 0.7798441 1.3597708
-> range(2^tbl$logFC)
-#[1] 0.4175297 3.2248144
+range(fc.adhoc)
+# [1] 0.7798441 1.3597708
+
+range(2^tbl$logFC)
+# [1] 0.4175297 3.2248144
 ```
 
 From the results, both limma and wilcox rank sum tests come to very similar conclusion: while there are some differences in the exact p-values and the number of significant genes, overall they agree on which genes are likely to be differentially expressed. 
 there are 4742 vs 4646  significantly diffentially expressed genes for limma and wilcox rank sum tests respectively at raw p<0.05. 
 also, under FDR and Bonferroni correction we limma does fairly better than wilcox rank sum test, this suggest that limma is more powerful than wilcox rank sum test. which is expected as limma uses linear regression and assumes normality of the data, while wilcox rank sum test is a non-parametric test.
 in terms of fold change, there's a strong positive correlation between the ad-hoc vs the download function's fold change.
+
+
+github: https://github.com/m45st/RBIF111-Bioinformatics/blob/main/Week%206%20Resampling/12.08.2026.Resampling.md.Rmd
